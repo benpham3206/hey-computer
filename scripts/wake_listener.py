@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """
-Always-on "hey computer" wake-word listener for Grok Build (Windows).
+Always-on "hey computer" wake-word listener.
 
-On detection:
+On detection, macOS opens Grok Bot in a live voice chat (grok_bot_mac.py).
+On detection, Windows drives Grok Build:
   1. Optional short chime / TTS "Listening"
   2. Launch or focus Grok Build window
   3. Send Ctrl+Space to start Grok voice dictation
@@ -29,6 +30,7 @@ from pathlib import Path
 import numpy as np
 
 from ack_cache import ensure_ack_cache
+from grok_bot_mac import start_voice_chat
 from silence_submit import SilenceSubmitState
 from speak_xai import play_mp3
 
@@ -55,6 +57,9 @@ SPEAK_XAI = SCRIPTS_DIR / "speak_xai.py"
 SPEAK_PS1 = SCRIPTS_DIR / "speak.ps1"
 HEY_COMPUTER = MODELS_DIR / "hey_computer.onnx"
 LISTENING_MP3 = LOG_DIR / "listening.mp3"
+
+USE_GROK_BOT = sys.platform == "darwin"
+FAILURE_SOUND = Path("/System/Library/Sounds/Basso.aiff")  # works when xAI TTS does not
 
 SAMPLE_RATE = 16000
 FRAME_SAMPLES = 1280  # 80 ms @ 16 kHz — openWakeWord default chunk
@@ -168,6 +173,14 @@ def activate_grok() -> int | None:
     return None
 
 
+def open_grok_bot() -> bool:
+    try:
+        return start_voice_chat()
+    except (OSError, subprocess.SubprocessError) as e:
+        print(f"Grok Bot voice chat failed: {e}", file=sys.stderr, flush=True)
+        return False
+
+
 def generate_listening_audio(path: Path) -> None:
     subprocess.run(
         [
@@ -237,7 +250,7 @@ def build_model(model_path: Path) -> Model:
 def run(
     threshold: float,
     cooldown: float,
-    device: int | None,
+    device: int | str | None,
     announce: bool,
     input_wav: Path | None = None,
 ) -> None:
@@ -253,7 +266,7 @@ def run(
     dictation_hwnd: int | None = None
 
     ack_ready = False
-    if announce:
+    if announce and not USE_GROK_BOT:
         try:
             ack_ready = ensure_ack_cache(LISTENING_MP3, generate_listening_audio)
         except Exception as exc:
@@ -309,6 +322,14 @@ def run(
 
                 def begin_dictation() -> None:
                     nonlocal dictation_hwnd, wake_in_progress
+                    if USE_GROK_BOT:
+                        # Grok Bot hears, replies and ends turns itself: no acknowledgement or auto-submit.
+                        started = open_grok_bot()
+                        emit_event("grok_bot_voice", ok=started)
+                        if not started:
+                            play_mp3(FAILURE_SOUND)
+                        wake_in_progress = False
+                        return
                     if announce:
                         if ack_ready:
                             play_mp3(LISTENING_MP3)
@@ -351,10 +372,15 @@ def run(
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description='Hey computer → open Grok + voice')
+    p = argparse.ArgumentParser(description='Hey computer → Grok Bot voice chat (macOS) or Grok Build dictation (Windows)')
     p.add_argument("--threshold", type=float, default=0.5, help="Wake score threshold (0-1)")
     p.add_argument("--cooldown", type=float, default=4.0, help="Seconds between wakes")
-    p.add_argument("--device", type=int, default=None, help="sounddevice input device index")
+    p.add_argument(
+        "--device",
+        type=lambda v: int(v) if v.isdigit() else v,
+        default=None,
+        help="Input device index or name, such as 'MacBook Pro Microphone' (see --list-devices)",
+    )
     p.add_argument("--list-devices", action="store_true")
     p.add_argument("--quiet", action="store_true", help="No TTS announcements")
     p.add_argument(

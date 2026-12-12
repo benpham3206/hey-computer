@@ -1,6 +1,6 @@
 # Hey Computer
 
-Hands-free Windows control for Grok Build and Codex:
+Hands-free Windows control for Grok Build and Codex, and hands-free [Grok Bot voice chat on macOS](#macos-grok-bot-voice-chat). On Windows:
 
 > “Hey computer” → spoken “Listening” acknowledgement → Grok dictation → submit after silence → computer-use action → one-sentence spoken result.
 
@@ -20,7 +20,7 @@ The wake word runs locally with openWakeWord. Speech-to-text is provided by Grok
 
 ## Requirements
 
-- Windows 11
+- Windows 11 (for macOS, see [below](#macos-grok-bot-voice-chat))
 - Python 3.10+
 - Grok Build logged in with `grok login`
 - [CUA Driver](https://cua.ai/docs/cua-driver) for desktop actions
@@ -80,18 +80,22 @@ The first start downloads the `hey_computer.onnx` wake model if it is missing an
 
 Manual `Esc`, `Ctrl+Space`, and `Enter` controls remain available.
 
-## macOS (partial)
+## macOS: Grok Bot voice chat
 
-Wake detection, xAI TTS, and the unattended e2e harness run on macOS. Grok activation and submit are still Windows-only, so a wake logs `activate_grok` with `hwnd: null` and then waits.
+On macOS, **“hey computer”** opens [Grok Bot](https://cursor.com/download/bot) and starts a voice chat with the bot that is selected in the app. Grok Bot hears you, replies, and ends turns, so dictation, auto-submit, and the “Listening” acknowledgement are not used. A wake during a live chat keeps that chat. If the chat does not start, you hear the system *Basso* sound.
+
+You need Grok Bot (signed in, English UI) and CUA Driver with Accessibility permission (`cua-driver permissions grant`).
 
 ```sh
 uv venv .venv && uv pip install -p .venv -r requirements.txt
 # One-time: openWakeWord feature models (melspectrogram, embedding)
 .venv/bin/python -c "import openwakeword.utils as u; u.download_models(['__none__'])"
-scripts/start-wake.sh --threshold 0.4 --cooldown 4   # foreground; add --quiet for no TTS
+scripts/start-wake.sh --threshold 0.4 --cooldown 4   # foreground; Ctrl+C stops it
+scripts/start-wake.sh --device "MacBook Pro Microphone"   # if the default input is silent
+.venv/bin/python scripts/grok_bot_mac.py              # start a voice chat without the wake word
 ```
 
-The `sounddevice` macOS wheel includes PortAudio. If you install from source, run `brew install portaudio` first. Playback uses `afplay`. There is no `say` fallback: if xAI TTS fails, the command fails. The first mic open asks for Microphone permission for your terminal app.
+The `sounddevice` macOS wheel includes PortAudio. If you install from source, run `brew install portaudio` first. Playback uses `afplay`. There is no `say` fallback: if xAI TTS fails, the command fails. The first mic open asks for Microphone permission for your terminal app. The built-in microphone is off while the lid is closed; run `scripts/pipeline_status.py` to check the input level.
 
 Unattended checks (no room mic). Evidence goes to `logs/e2e/<timestamp>/report.json`. Exit codes: 0 pass, 1 fail, 2 setup problem.
 
@@ -154,6 +158,8 @@ It removes only `.png`, `.jpg`, `.jpeg`, and `.webp` files older than seven days
 python -m unittest discover -s tests -v
 python -m py_compile scripts\wake_listener.py scripts\silence_submit.py scripts\ack_cache.py
 ```
+
+On macOS, use `.venv/bin/python`. Tests that need Windows PowerShell are skipped.
 
 ## Privacy and safety
 

@@ -1,6 +1,14 @@
 # Voice Computer architecture notes
 
-## Product loop (now)
+## Product loop on macOS
+
+```
+hey computer (openWakeWord)
+  → grok_bot_mac.start_voice_chat (open app, press "Start voice chat" via cua-driver)
+  → success only when "Hang up" is visible; Grok Bot owns the conversation
+```
+
+## Product loop on Windows
 
 ```
 hey computer (openWakeWord)

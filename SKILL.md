@@ -133,6 +133,8 @@ Always-on listener lives under this skill. The installed model recognizes **“h
 | `scripts/pipeline_status.py` | Doctor for wake / oauth / cua / events |
 | `scripts/tail_events.ps1` | Tail `logs/events.jsonl` |
 | `scripts/activate_grok.ps1` | Focus/launch Grok → **Ctrl+Space** voice |
+| `scripts/grok_bot_mac.py` | **macOS:** open Grok Bot and start a voice chat (replaces dictation + submit) |
+| `scripts/start-wake.sh` | **macOS:** start listener in the foreground |
 | `scripts/start-wake.ps1` | Start listener (background); `-InstallStartup` for logon |
 | `scripts/stop-wake.ps1` | Stop listener |
 | `scripts/install-for-agents.ps1` | Junction skill into Codex / `.agents` / Claude |

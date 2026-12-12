@@ -1,4 +1,5 @@
 import json
+import shutil
 import subprocess
 import unittest
 from pathlib import Path
@@ -7,6 +8,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "submit_grok_voice.ps1"
 
 
+@unittest.skipUnless(shutil.which("powershell"), "needs Windows PowerShell")
 class SubmitGrokVoiceContractTests(unittest.TestCase):
     def run_script(self, title: str = "", expected_hwnd: int = 0, foreground_hwnd: int = 0):
         args = [
