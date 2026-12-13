@@ -34,6 +34,13 @@ EVENTS = LOGS / "events.jsonl"
 sys.path.insert(0, str(SCRIPTS))
 
 
+MAC_LOOP = [
+    "hey computer (openWakeWord)",
+    "Grok Bot opens and starts a voice chat (grok_bot_mac.py)",
+    "Grok Bot owns the conversation until you hang up",
+]
+
+
 def ok(msg: str) -> dict:
     return {"status": "ok", "msg": msg}
 
@@ -64,6 +71,8 @@ def check_mic() -> dict:
         name = str(sd.query_devices(kind="input").get("name", "?"))
         if peak < 1e-5:
             return warn(f"mic '{name}' peak≈0 — silent or wrong device (peak={peak:.6f})")
+        if peak < 1e-3:
+            return warn(f"mic '{name}' is almost silent (peak={peak:.4f}) — check the cable, gain, or lid, or pass --device")
         return ok(f"mic '{name}' peak={peak:.4f}")
     except Exception as e:
         return bad(f"mic error: {e}")
@@ -72,6 +81,13 @@ def check_mic() -> dict:
 def check_wake_process() -> dict:
     try:
         import subprocess as sp
+
+        if sys.platform == "darwin":
+            r = sp.run(["pgrep", "-f", "wake_listener.py"], capture_output=True, text=True, timeout=15)
+            pids = r.stdout.split()
+            if pids:
+                return ok(f"wake_listener running pid={','.join(pids)}")
+            return warn("wake_listener not running — start with scripts/start-wake.sh")
 
         # Windows: wmic/cim via powershell
         r = sp.run(
@@ -176,7 +192,7 @@ def main() -> None:
             "5_cua_driver": check_cua(),
             "6_event_log": check_events(),
         },
-        "intended_loop": [
+        "intended_loop": MAC_LOOP if sys.platform == "darwin" else [
             "hey computer (openWakeWord)",
             "activate_grok + Ctrl+Space (Grok STT dictation)",
             "user finishes speech → Enter sends prompt",

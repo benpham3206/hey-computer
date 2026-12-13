@@ -79,6 +79,7 @@ class AudioFrames:
         return False
 
 
+@patch.object(listener, "USE_GROK_BOT", False)
 class WakeListenerActivationTests(unittest.TestCase):
     def replay(
         self,
@@ -158,7 +159,9 @@ class InputWavInjectionTests(unittest.TestCase):
         events = []
         listener.emit_event = lambda kind, **fields: events.append((kind, fields))
 
-        with tempfile.TemporaryDirectory() as temp, patch.object(listener, "activate_grok", lambda: None):
+        with tempfile.TemporaryDirectory() as temp, patch.object(
+            listener, "USE_GROK_BOT", False
+        ), patch.object(listener, "activate_grok", lambda: None):
             wav = Path(temp) / "clip.wav"
             with wave.open(str(wav), "wb") as w:
                 w.setnchannels(1)

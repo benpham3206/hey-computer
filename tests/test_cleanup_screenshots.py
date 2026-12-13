@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 import subprocess
 import tempfile
 import time
@@ -10,6 +11,7 @@ from pathlib import Path
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "cleanup_cua_screenshots.ps1"
 
 
+@unittest.skipUnless(shutil.which("powershell"), "needs Windows PowerShell")
 class CleanupScreenshotsTests(unittest.TestCase):
     def run_script(self, root: Path, apply: bool = False):
         args = [
