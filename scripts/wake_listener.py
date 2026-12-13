@@ -53,6 +53,8 @@ LOG_DIR = SKILL_DIR / "logs"
 EVENTS_LOG = LOG_DIR / "events.jsonl"
 ACTIVATE_PS1 = SCRIPTS_DIR / "activate_grok.ps1"
 SUBMIT_PS1 = SCRIPTS_DIR / "submit_grok_voice.ps1"
+DEAD_MIC_CHECK_SECONDS = 3.0
+DEAD_MIC_PEAK = 1e-4
 SPEAK_XAI = SCRIPTS_DIR / "speak_xai.py"
 SPEAK_PS1 = SCRIPTS_DIR / "speak.ps1"
 HEY_COMPUTER = MODELS_DIR / "hey_computer.onnx"
@@ -289,6 +291,7 @@ def run(
             print(status, file=sys.stderr, flush=True)
         # float32 [-1,1] → int16
         audio = indata[:, 0] if indata.ndim > 1 else indata
+        callback.peak = max(callback.peak, float(np.abs(audio).max(initial=0.0)))
         pcm = (audio * 32767).astype(np.int16)
         # openWakeWord expects exactly FRAME_SAMPLES per call for streaming
         # sounddevice may deliver different sizes — buffer outside
@@ -346,6 +349,7 @@ def run(
                 threading.Thread(target=begin_dictation, daemon=True).start()
 
     callback.buf = np.array([], dtype=np.int16)
+    callback.peak = 0.0
 
     if input_wav is not None:
         # Test hook: replay the wav through the same callback; never opens a device.
@@ -367,6 +371,14 @@ def run(
         kwargs["device"] = device
 
     with sd.InputStream(**kwargs):
+        # A closed MacBook lid gives the built-in mic pure zeros, and the wake word then never fires.
+        time.sleep(DEAD_MIC_CHECK_SECONDS)
+        if callback.peak < DEAD_MIC_PEAK:
+            log(f"WARNING: mic '{device or 'default'}' is silent (peak {callback.peak:.5f}). "
+                "The wake word cannot fire. Open the lid or pick another --device.")
+            emit_event("mic_silent", device=device, peak=callback.peak)
+            if USE_GROK_BOT:
+                play_mp3(FAILURE_SOUND)
         while True:
             time.sleep(0.25)
 
