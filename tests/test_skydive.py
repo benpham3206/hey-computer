@@ -1,0 +1,60 @@
+import unittest
+from unittest.mock import patch
+from scripts.skydive import Wake
+
+
+class WakeTests(unittest.TestCase):
+    @patch('scripts.skydive.start_voice')
+    def test_only_complete_skydive_wakes(self, start):
+        wake = Wake(4)
+        for text in ('hey computer', 'hey aside', 'hey grok bot', 'skydive',
+                     'hey', 'hey skydive please', '[unk] hey skydive'):
+            wake.accept(text, 10)
+        start.assert_not_called()
+        wake.accept('hey skydive', 11)
+        wake.accept('hey sky dive', 12)
+        start.assert_called_once_with()
+        wake.accept('hey sky dive', 15)
+        self.assertEqual(start.call_count, 2)
+
+    @patch('scripts.skydive.start_voice', side_effect=[OSError('unavailable'), None])
+    def test_can_retry_after_error(self, start):
+        wake = Wake(4)
+        wake.accept('hey skydive', 0)
+        wake.accept('hey skydive', 5)
+        self.assertEqual(start.call_count, 2)
+
+    @patch('scripts.skydive.subprocess.run')
+    def test_action(self, run):
+        from scripts import skydive
+        skydive.start_voice()
+        launch, action = run.call_args_list
+        self.assertEqual(launch.args[0][0], '/usr/bin/open')
+        self.assertTrue(launch.args[0][-1].endswith(('Skydive.app', 'com.openai.sky.dive')))
+        self.assertIn('click menu item "Start Voice"', action.args[0][-1])
+
+    def test_local_speech(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        import wave
+        from scripts import skydive
+        if sys.platform != 'darwin' or not skydive.MODEL.is_dir():
+            self.skipTest('Needs macOS and the local Skydive model')
+        import vosk
+        vosk.SetLogLevel(-1)
+        recognizer = skydive.make_recognizer(vosk)
+        with tempfile.TemporaryDirectory() as folder:
+            path = folder + '/speech.wav'
+            for phrase in ('Hey Skydive', 'Hey Aside', 'Hey computer', 'Hey Skydive please', 'Skydive'):
+                subprocess.run(['say', '-v', 'Samantha', '-o', path, '--data-format=LEI16@16000',
+                                phrase], check=True, timeout=10)
+                with wave.open(path) as audio:
+                    data = audio.readframes(audio.getnframes()) + bytes(64000)
+                with patch.object(skydive, 'start_voice') as start:
+                    wake = Wake(4)
+                    for i in range(0, len(data), 3200):
+                        if recognizer.AcceptWaveform(data[i:i+3200]):
+                            wake.accept(json.loads(recognizer.Result())['text'], i / 32000)
+                    self.assertEqual(start.call_count, int(phrase == 'Hey Skydive'), phrase)

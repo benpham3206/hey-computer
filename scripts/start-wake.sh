@@ -2,14 +2,16 @@
 # Run the "hey computer" wake listener in the foreground on macOS
 # (counterpart to start-wake.ps1 -Foreground). Ctrl+C stops it.
 #
-# Usage: scripts/start-wake.sh [--threshold 0.4] [--cooldown 4] [--device "MacBook Pro Microphone"] [--quiet]
+# Usage: scripts/start-wake.sh [--skydive | --threshold 0.4] [--cooldown 4] [--device "MacBook Pro Microphone"] [--quiet]
 set -euo pipefail
 
-threshold=0.4
+script=wake_listener.py
+threshold=
 cooldown=4
 extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
+    --skydive) script=skydive.py; shift ;;
     --threshold) threshold="$2"; shift 2 ;;
     --cooldown) cooldown="$2"; shift 2 ;;
     --device) extra+=(--device "$2"); shift 2 ;;
@@ -25,4 +27,10 @@ if [[ -z "$python" ]]; then
   if [[ -x "$scripts/../.venv/bin/python" ]]; then python="$scripts/../.venv/bin/python"; else python=python3; fi
 fi
 
-exec "$python" -u "$scripts/wake_listener.py" --threshold "$threshold" --cooldown "$cooldown" ${extra[@]+"${extra[@]}"}
+if [[ "$script" == wake_listener.py ]]; then
+  extra+=(--threshold "${threshold:-0.4}")
+elif [[ -n "$threshold" ]]; then
+  echo "--threshold applies only to Hey Computer" >&2
+  exit 2
+fi
+exec "$python" -u "$scripts/$script" --cooldown "$cooldown" ${extra[@]+"${extra[@]}"}

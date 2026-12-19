@@ -80,6 +80,26 @@ The first start downloads the `hey_computer.onnx` wake model if it is missing an
 
 Manual `Esc`, `Ctrl+Space`, and `Enter` controls remain available.
 
+## macOS Skydive
+
+Run from the project root with the existing virtual environment. One-time setup:
+
+```sh
+uv pip install -p .venv vosk==0.3.44 sounddevice
+mkdir -p models
+curl -fL https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o models/speech.zip
+unzip -n models/speech.zip -d models
+```
+
+Run `scripts/start-wake.sh --skydive`. Say **Hey Skydive** and pause.
+This mode uses local English speech recognition and only accepts the complete
+phrase. It opens Skydive and selects Session → Start Voice. Skydive handles
+the conversation. Anyone within earshot can trigger it. The listener stays
+active until Ctrl+C. Use `--device` to choose a microphone or `--cooldown`
+to change the four-second repeat guard. Allow microphone access, Accessibility
+and control of System Events for your terminal. Complete Skydive setup first.
+Omit `--skydive` for the original Grok mode.
+
 ## macOS: Grok Bot voice chat
 
 On macOS, **“hey computer”** opens [Grok Bot](https://cursor.com/download/bot) and starts a voice chat with the bot that is selected in the app. Grok Bot hears you, replies, and ends turns, so dictation, auto-submit, and the “Listening” acknowledgement are not used. A wake during a live chat keeps that chat. If the chat does not start, you hear the system *Basso* sound.
