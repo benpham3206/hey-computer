@@ -2,7 +2,7 @@
 # Run the "hey computer" wake listener in the foreground on macOS
 # (counterpart to start-wake.ps1 -Foreground). Ctrl+C stops it.
 #
-# Usage: scripts/start-wake.sh [--skydive | --threshold 0.4] [--cooldown 4] [--device "MacBook Pro Microphone"] [--quiet]
+# Usage: scripts/start-wake.sh [--apps | --skydive | --threshold 0.4] [--cooldown 4] [--device "MacBook Pro Microphone"] [--quiet]
 set -euo pipefail
 
 script=wake_listener.py
@@ -11,7 +11,7 @@ cooldown=4
 extra=()
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --skydive) script=skydive.py; shift ;;
+    --apps|--skydive) script=skydive.py; shift ;;
     --threshold) threshold="$2"; shift 2 ;;
     --cooldown) cooldown="$2"; shift 2 ;;
     --device) extra+=(--device "$2"); shift 2 ;;

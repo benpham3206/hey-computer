@@ -80,7 +80,7 @@ The first start downloads the `hey_computer.onnx` wake model if it is missing an
 
 Manual `Esc`, `Ctrl+Space`, and `Enter` controls remain available.
 
-## macOS Skydive
+## macOS app launcher and Skydive voice
 
 Run from the project root with the existing virtual environment. One-time setup:
 
@@ -91,14 +91,29 @@ curl -fL https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o 
 unzip -n models/speech.zip -d models
 ```
 
-Run `scripts/start-wake.sh --skydive`. Say **Hey Skydive** and pause.
-This mode uses local English speech recognition and only accepts the complete
-phrase. It opens Skydive and selects Session → Start Voice. Skydive handles
-the conversation. Anyone within earshot can trigger it. The listener stays
-active until Ctrl+C. Use `--device` to choose a microphone or `--cooldown`
-to change the four-second repeat guard. Allow microphone access, Accessibility
-and control of System Events for your terminal. Complete Skydive setup first.
-Omit `--skydive` for the original Grok mode.
+Run `scripts/start-wake.sh --apps`, say **Hey** followed by the app name,
+then pause. The existing `--skydive` flag and login service use this same listener.
+
+| Say | Result |
+| --- | --- |
+| Hey Finder | Open or focus Finder |
+| Hey Aside | Open Aside |
+| Hey Grok Bot | Open Grok Bot |
+| Hey Skydive | Open Skydive and choose Session → Start Voice |
+
+The listener scans /Applications, ~/Applications, /System/Applications,
+the CoreServices Applications folder and /Network/Applications at startup.
+Restart after adding or removing apps. Use the bundle filename without .app.
+Ambiguous phrases are skipped. Finder and Skydive have reserved routes.
+Recognition runs locally in English. Some brand names may need spelling
+one letter at a time. Speech can be misheard and anyone nearby can trigger a launch.
+The listener opens a matched bundle by path. It never runs dictated shell text.
+
+Allow microphone access. For Skydive, complete setup and allow Accessibility
+and control of System Events. Skydive handles the conversation. Ctrl+C stops
+the foreground listener. Use `--device` for a specific input or `--cooldown`
+to change the four-second repeat guard. Run `scripts/start-wake.sh` without
+either mode flag for the original Hey Computer flow.
 
 ### Listen after closing Terminal
 

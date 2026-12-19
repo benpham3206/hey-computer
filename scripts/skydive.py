@@ -1,6 +1,9 @@
-"""Local macOS listener for one phrase and one fixed action."""
+"""Local macOS listener for installed apps and Skydive voice."""
 import argparse
 import json
+import os
+import re
+import unicodedata
 from pathlib import Path
 import subprocess
 import sys
@@ -39,25 +42,103 @@ def start_voice():
     subprocess.run(['/usr/bin/osascript', '-e', VOICE], check=True, timeout=10)
 
 
+ROOTS = (Path('/Applications'), Path.home() / 'Applications', Path('/System/Applications'),
+         Path('/System/Library/CoreServices/Applications'), Path('/Network/Applications'))
+FINDER = Path('/System/Library/CoreServices/Finder.app')
+VOICE_PHRASES = ('hey skydive', 'hey sky dive')
+DIGITS = 'zero one two three four five six seven eight nine'.split()
+
+
+def bundles(roots):
+    for root in roots:
+        for parent, folders, _ in os.walk(root):
+            for name in folders.copy():
+                if name.lower().endswith('.app'):
+                    folders.remove(name)  # Never index nested helpers.
+                    path = Path(parent) / name
+                    if (path / 'Contents').is_dir():
+                        yield path
+
+
+def spoken(name):
+    name = unicodedata.normalize('NFKD', name).encode('ascii', 'ignore').decode()
+    name = name.replace('&', ' and ').replace('+', ' plus ')
+    for word in re.findall('[a-zA-Z]+|[0-9]', name):
+        if word.isdigit():
+            yield DIGITS[int(word)]
+        elif word.isupper():
+            yield from word.lower()
+        else:
+            yield word.lower()
+
+
+# Pronunciations for product names missing from Vosk's English vocabulary.
+PRONUNCIATIONS = {
+    'grok': 'grog', 'xcode': 'x code', 'raycast': 'ray cast', 'tailscale': 'tail scale',
+    'hammerspoon': 'hammer spoon', 'antigravity': 'anti gravity', 'automator': 'auto mater',
+    'uninstaller': 'un installer', 'clapwake': 'clap wake', 'menubar': 'menu bar',
+    'roblox': 'rob locks', 'stickies': 'stick ease', 'grapher': 'graph her',
+    'whatsapp': 'whats app', 'kerbal': 'curb all', 'mindustry': 'mine industry',
+    'notability': 'note ability', 'itsycal': 'it see cal', 'focusrite': 'focus right',
+    'logioptionsplus': 'lodge e options plus', 'logi': 'lodge e', 'cua': 'q a',
+    'factorio': 'factor e o', 'epson': 'eps on', 'vorssaint': 'for saint',
+}
+
+
+def app_names(paths, known=None):
+    choices = {}
+    for path in paths:
+        target = path.resolve()
+        name = path.stem
+        split = re.sub(r'(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' ', name)
+        for variant in (name, split, name.lower()):
+            words = list(spoken(variant))
+            if not words:
+                continue
+            phrases = {' '.join(words), ' '.join(PRONUNCIATIONS.get(w, w) for w in words)}
+            if known and not all(map(known, words)):
+                phrases.add(' '.join(w if known(w) else ' '.join(w) for w in words))
+            for phrase in phrases:
+                choices.setdefault('hey ' + phrase, {})[target] = path
+    return {key: next(iter(paths.values())) for key, paths in choices.items()
+            if len(paths) == 1 and key not in VOICE_PHRASES}
+
+
+def installed_apps(model):
+    apps = app_names(bundles(ROOTS), lambda w: model.vosk_model_find_word(w) >= 0)
+    apps['hey finder'] = FINDER
+    return apps
+
+
 class Wake:
-    def __init__(self, cooldown):
+    def __init__(self, cooldown, apps=None):
+        self.apps = apps or {}
         self.cooldown = cooldown
         self.ready = 0
 
     def accept(self, text, now):
-        if now < self.ready or text not in ('hey skydive', 'hey sky dive'):
+        if now < self.ready or (text not in VOICE_PHRASES and text not in self.apps):
             return
         self.ready = now + self.cooldown
         try:
-            start_voice()
+            if text in VOICE_PHRASES:
+                start_voice()
+            else:
+                subprocess.run(['/usr/bin/open', str(self.apps[text])], check=True, timeout=10)
         except (OSError, subprocess.SubprocessError) as error:
-            print(f'Could not start Skydive voice: {error}', file=sys.stderr)
+            print(f'Wake action failed: {error}', file=sys.stderr)
 
 
-def make_recognizer(vosk):
-    # Include competing phrases so unrelated speech can be rejected.
-    grammar = ['hey skydive', 'hey sky dive', 'hey computer', 'hey aside', 'please', '[unk]']
-    return vosk.KaldiRecognizer(vosk.Model(str(MODEL)), 16000, json.dumps(grammar))
+def make_recognizer(vosk, model, apps):
+    # Vosk silently drops unknown words. Never turn a long name into a shorter command.
+    # Common greetings and near misses must have somewhere to go besides an app.
+    grammar = [*VOICE_PHRASES, 'hey computer', 'please', '[unk]', 'hey rock bot',
+               'hey there', 'hey you', 'hey guys', 'hey how are you', 'hey everyone',
+               'hey man', 'hey what is up', 'hey can you', 'hey google', 'hey alexa']
+    for phrase in sorted(apps):
+        if all(model.vosk_model_find_word(w) >= 0 for w in phrase.split()):
+            grammar.append(phrase)
+    return vosk.KaldiRecognizer(model, 16000, json.dumps(grammar))
 
 
 def listener_lock():
@@ -90,15 +171,17 @@ def listen(args):
     import vosk
 
     vosk.SetLogLevel(-1)
-    recognizer = make_recognizer(vosk)
-    wake = Wake(args.cooldown)
+    model = vosk.Model(str(MODEL))
+    apps = installed_apps(model)
+    recognizer = make_recognizer(vosk, model, apps)
+    wake = Wake(args.cooldown, apps)
     with sd.RawInputStream(device=args.device, samplerate=16000, channels=1,
                            dtype='int16') as stream:
         if args.background:
-            import os
             print(f'Listener PID {os.getpid()} opened the microphone.')
+            print(f'Indexed {len(set(apps.values()))} apps. Skydive voice enabled.')
         elif not args.quiet:
-            print('Listening for Hey Skydive. Ctrl+C stops listening.')
+            print('Listening for Hey + app name or Hey Skydive. Ctrl+C stops listening.')
         blocks = 0
         while True:
             data, overflow = stream.read(1600)

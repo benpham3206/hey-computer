@@ -1,0 +1,68 @@
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+from scripts import skydive as s
+
+
+class AppTests(unittest.TestCase):
+    def test_discovery(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            app = root / 'Utilities/ExampleTool.app'
+            (app / 'Contents/Helpers/Secret.app/Contents').mkdir(parents=True)
+            (root / 'Bogus.app').mkdir()
+            self.assertEqual(list(s.bundles([root])), [app])
+
+    @patch.object(s, 'start_voice')
+    @patch.object(s.subprocess, 'run')
+    def test_route(self, run, voice):
+        finder = Path('/System/Library/CoreServices/Finder.app')
+        apps = s.app_names([finder, Path('/Applications/Grok Bot.app'),
+                            Path('/Applications/Skydive.app'), Path('/Applications/Aside.app'),
+                            Path('/Applications/ExampleTool.app')])
+        wake = s.Wake(4, apps)
+        for text in ['finder', 'hey', 'hey grok', 'hey finder please', 'hey [unk]',
+                     'hey finder; say hi', 'hey unknown', 'hey sky']:
+            wake.accept(text, 10)
+        run.assert_not_called()
+        for i, (text, path) in enumerate([('finder', finder), ('grok bot', '/Applications/Grok Bot.app'),
+                                          ('aside', '/Applications/Aside.app'),
+                                          ('example tool', '/Applications/ExampleTool.app')]):
+            wake.accept('hey ' + text, 10 + i * 5)
+            run.assert_called_with(['/usr/bin/open', str(path)], check=True, timeout=10)
+        wake.accept('hey skydive', 26)
+        voice.assert_not_called()
+        wake.accept('hey skydive', 30)
+        voice.assert_called_once_with()
+        self.assertEqual(run.call_count, 4)
+
+    def test_ambiguity(self):
+        apps = s.app_names([Path('/Applications/Note.app'), Path('/Users/u/Applications/Note.app')])
+        self.assertNotIn('hey note', apps)
+
+    def test_spelling_and_compound_names(self):
+        app = Path('/Applications/Zyzz Tool.app')
+        names = s.app_names([app], lambda word: word == 'tool')
+        self.assertEqual(names['hey z y z z tool'], app)
+        self.assertNotIn('hey tool', names)
+
+    def test_reserved_names(self):
+        with patch.object(s, 'bundles', return_value=[Path('/Applications/Finder.app'),
+                                                      Path('/Applications/Sky Dive.app')]):
+            from unittest.mock import Mock
+            model = Mock()
+            model.vosk_model_find_word.return_value = 1
+            apps = s.installed_apps(model)
+            self.assertEqual(apps['hey finder'], s.FINDER)
+            self.assertNotIn('hey sky dive', apps)
+
+    def test_duplicate_symlink_is_one_app(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            app = root / 'System/Feedback Assistant.app'
+            app.mkdir(parents=True)
+            alias = root / app.name
+            alias.symlink_to(app)
+            names = s.app_names([app, alias])
+            self.assertEqual(names['hey feedback assistant'].resolve(), app.resolve())

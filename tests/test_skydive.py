@@ -44,17 +44,27 @@ class WakeTests(unittest.TestCase):
             self.skipTest('Needs macOS and the local Skydive model')
         import vosk
         vosk.SetLogLevel(-1)
-        recognizer = skydive.make_recognizer(vosk)
+        model = vosk.Model(str(skydive.MODEL))
+        apps = skydive.app_names([skydive.FINDER, skydive.Path('/Applications/Aside.app'),
+                                  skydive.Path('/Applications/Grok Bot.app')])
+        recognizer = skydive.make_recognizer(vosk, model, apps)
         with tempfile.TemporaryDirectory() as folder:
             path = folder + '/speech.wav'
-            for phrase in ('Hey Skydive', 'Hey Aside', 'Hey computer', 'Hey Skydive please', 'Skydive'):
+            for phrase in ('Hey Skydive', 'Hey Aside', 'Hey Finder', 'Hey Grok Bot',
+                           'Hey computer', 'Hey Skydive please', 'Skydive', 'Hey there'):
                 subprocess.run(['say', '-v', 'Samantha', '-o', path, '--data-format=LEI16@16000',
                                 phrase], check=True, timeout=10)
                 with wave.open(path) as audio:
                     data = audio.readframes(audio.getnframes()) + bytes(64000)
-                with patch.object(skydive, 'start_voice') as start:
-                    wake = Wake(4)
+                with patch.object(skydive, 'start_voice') as start, patch.object(subprocess, 'run') as run:
+                    wake = Wake(4, apps)
                     for i in range(0, len(data), 3200):
                         if recognizer.AcceptWaveform(data[i:i+3200]):
                             wake.accept(json.loads(recognizer.Result())['text'], i / 32000)
                     self.assertEqual(start.call_count, int(phrase == 'Hey Skydive'), phrase)
+
+                    if phrase in ('Hey Aside', 'Hey Finder', 'Hey Grok Bot'):
+                        expected_app = apps[phrase.lower()]
+                        run.assert_called_once_with(['/usr/bin/open', str(expected_app)], check=True, timeout=10)
+                    else:
+                        run.assert_not_called()
