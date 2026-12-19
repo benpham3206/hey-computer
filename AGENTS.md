@@ -5,3 +5,5 @@ tests/test_apps.py covers discovery, ambiguity and dispatch. Check the Session m
 verify the bundle ID before clicking. tests/test_skydive.py covers the gate.
 Run .venv/bin/python -m unittest discover -s tests -v before publishing.
 scripts/skydive_service.py manages the optional per-user login listener. Never run two listeners for Skydive.
+scripts/window_action.js controls running apps only. Never force quit or answer save prompts. Require Hey computer for close, minimize and hide.
+Run node --test tests/window_action.test.js to check process selection and quit behavior.

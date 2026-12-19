@@ -92,3 +92,26 @@ class AppTests(unittest.TestCase):
         apps = s.app_names([stable, beta])
         self.assertEqual(apps['hey t three code'], stable)
         self.assertEqual(apps['hey t three code beta'], beta)
+
+    @patch.object(s, 'start_voice')
+    @patch.object(s.subprocess, 'run')
+    def test_running_app_actions(self, run, voice):
+        beta = Path('/Applications/T3 Code (Beta).app')
+        wake = s.Wake(4, s.app_names([beta, s.FINDER]))
+        for phrase in ('close finder', 'hey close finder', 'hey computer close',
+                       'hey computer hide finder please', 'hey computer minimize unknown'):
+            wake.accept(phrase, 0)
+        run.assert_not_called()
+        for i, verb in enumerate(('close', 'hide', 'minimize')):
+            wake.accept(f'hey computer {verb} t three code', 5*i)
+            self.assertEqual(run.call_args.args[0][-2:], [verb, str(beta.resolve())])
+        wake.accept('hey computer close skydive', 15)
+        voice.assert_not_called()
+        self.assertEqual(run.call_args.args[0][-2:], ['close', 'com.openai.sky.dive'])
+        self.assertEqual(run.call_count, 4)
+
+    @patch.object(s.subprocess, 'run')
+    def test_command_name_collision(self, run):
+        apps = s.app_names([s.FINDER, Path('/Applications/Computer Close Finder.app')])
+        s.Wake(4, apps).accept('hey computer close finder', 0)
+        run.assert_not_called()

@@ -98,6 +98,9 @@ in one utterance. The existing `--skydive` flag and login service use this same 
 | Say | Result |
 | --- | --- |
 | Hey Finder | Open or focus Finder |
+| Hey computer, close T3 Code | Ask T3 Code to quit |
+| Hey computer, minimize T3 Code | Minimize its front unminimized window |
+| Hey computer, hide T3 Code | Hide all its windows |
 | Hey Aside | Open Aside |
 | Hey T3 Code | Open T3 Code (Beta) |
 | Hey computer, open T3 Code | Open the same app |
@@ -113,6 +116,13 @@ opens the stable build. Ambiguous phrases are skipped. Finder and Skydive have r
 Recognition runs locally in English. Some brand names may need spelling
 one letter at a time. Speech can be misheard and anyone nearby can trigger a launch.
 The listener opens a matched bundle by path. It never runs dictated shell text.
+
+Close, minimize and hide require the full **Hey computer** prefix. They only
+target a single running instance. Close requests a normal quit and leaves any
+save prompts to you. Close Finder closes Finder windows and keeps Finder running.
+Minimize and hide need Accessibility and System Events control for the listener.
+Finder may ask for Automation permission. Commands can be misheard. Any nearby
+voice can request a quit, so keep work saved.
 
 Allow microphone access. For Skydive, complete setup and allow Accessibility
 and control of System Events. Skydive handles the conversation. Ctrl+C stops

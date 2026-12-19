@@ -114,7 +114,7 @@ def installed_apps(model):
     return apps
 
 
-OPEN_PREFIX = 'hey computer open '
+ACTIONS = ('open', 'close', 'minimize', 'hide')
 
 
 class Wake:
@@ -124,13 +124,25 @@ class Wake:
         self.ready = 0
 
     def accept(self, text, now):
-        if text.startswith(OPEN_PREFIX):
-            text = 'hey ' + text.removeprefix(OPEN_PREFIX)
+        verb = 'open'
+        if text.startswith('hey computer '):
+            if text in self.apps:  # An installed app has the same name as this command.
+                return
+            verb, _, name = text.removeprefix('hey computer ').partition(' ')
+            if verb not in ACTIONS or not name:
+                return
+            text = 'hey ' + name
         if now < self.ready or (text not in VOICE_PHRASES and text not in self.apps):
             return
         self.ready = now + self.cooldown
         try:
-            if text in VOICE_PHRASES:
+            if verb != 'open':
+                target = ('com.openai.sky.dive' if text in VOICE_PHRASES
+                          else str(self.apps[text].resolve()))
+                script = Path(__file__).with_name('window_action.js')
+                subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', str(script),
+                                verb, target], check=True, timeout=10)
+            elif text in VOICE_PHRASES:
                 start_voice()
             else:
                 subprocess.run(['/usr/bin/open', str(self.apps[text])], check=True, timeout=10)
@@ -143,11 +155,14 @@ def make_recognizer(vosk, model, apps):
     # Common greetings and near misses must have somewhere to go besides an app.
     grammar = ['hey computer', 'please', '[unk]', 'hey rock bot',
                'hey there', 'hey you', 'hey guys', 'hey how are you', 'hey everyone',
-               'hey man', 'hey what is up', 'hey can you', 'hey google', 'hey alexa']
+               'hey man', 'hey what is up', 'hey can you', 'hey google', 'hey alexa',
+               'hey computer clothes shopping', 'hey computer do not close',
+               "hey computer don't close", 'hey computer never close']
     for phrase in (*VOICE_PHRASES, *sorted(apps)):
         if all(model.vosk_model_find_word(w) >= 0 for w in phrase.split()):
             grammar.append(phrase)
-            grammar.append(OPEN_PREFIX + phrase.removeprefix('hey '))
+            name = phrase.removeprefix('hey ')
+            grammar.extend(f'hey computer {verb} {name}' for verb in ACTIONS)
     return vosk.KaldiRecognizer(model, 16000, json.dumps(grammar))
 
 
@@ -191,7 +206,7 @@ def listen(args):
             print(f'Listener PID {os.getpid()} opened the microphone.')
             print(f'Indexed {len(set(apps.values()))} apps. Skydive voice enabled.')
         elif not args.quiet:
-            print('Listening for Hey + app name or Hey computer, open + app name. Ctrl+C stops listening.')
+            print('Listening for Hey + app name or Hey computer + action + app name. Ctrl+C stops listening.')
         blocks = 0
         while True:
             data, overflow = stream.read(1600)

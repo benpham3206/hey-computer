@@ -53,11 +53,13 @@ class WakeTests(unittest.TestCase):
             'Hey T3 Code': skydive.Path('/Applications/T3 Code (Beta).app'),
             'Hey computer, open T3 Code': skydive.Path('/Applications/T3 Code (Beta).app'),
         }
-        apps = skydive.app_names(set(expected.values()))
+        controls = {f'Hey computer, {verb} T3 Code': verb for verb in ('close', 'hide', 'minimize')}
+        apps = skydive.app_names(set(expected.values()) | {skydive.Path('/Applications/Sharing.app')})
         recognizer = skydive.make_recognizer(vosk, model, apps)
         with tempfile.TemporaryDirectory() as folder:
             path = folder + '/speech.wav'
-            for phrase in ('Hey Skydive', *expected, 'Hey computer', 'Hey Skydive please',
+            for phrase in ('Hey Skydive', *expected, *controls, 'Hey computer', 'Hey Skydive please',
+                           'Hey computer clothes shopping', "Hey computer don't close Finder",
                            'Skydive', 'Hey there'):
                 subprocess.run(['say', '-v', 'Samantha', '-o', path, '--data-format=LEI16@16000',
                                 phrase], check=True, timeout=10)
@@ -70,7 +72,11 @@ class WakeTests(unittest.TestCase):
                             wake.accept(json.loads(recognizer.Result())['text'], i / 32000)
                     self.assertEqual(start.call_count, int(phrase == 'Hey Skydive'), phrase)
 
-                    if phrase in expected:
+                    if phrase in controls:
+                        run.assert_called_once()
+                        self.assertEqual(run.call_args.args[0][-2:],
+                                         [controls[phrase], str(expected['Hey T3 Code'].resolve())])
+                    elif phrase in expected:
                         expected_app = expected[phrase]
                         run.assert_called_once_with(['/usr/bin/open', str(expected_app)], check=True, timeout=10)
                     else:
