@@ -47,6 +47,8 @@ class WakeTests(unittest.TestCase):
         model = vosk.Model(str(skydive.MODEL))
         expected = {
             'Hey Finder': skydive.FINDER,
+            'Hey um Finder': skydive.FINDER,
+            'Hey computer, um, open T3 Code': skydive.Path('/Applications/T3 Code (Beta).app'),
             'Hey computer, open Finder': skydive.FINDER,
             'Hey Aside': skydive.Path('/Applications/Aside.app'),
             'Hey Grok Bot': skydive.Path('/Applications/Grok Bot.app'),
@@ -54,12 +56,15 @@ class WakeTests(unittest.TestCase):
             'Hey computer, open T3 Code': skydive.Path('/Applications/T3 Code (Beta).app'),
         }
         controls = {f'Hey computer, {verb} T3 Code': verb for verb in ('close', 'hide', 'minimize')}
+        controls['Hey computer ah hide T3 Code'] = 'hide'
+        controls['Hey computer uh minimize T3 Code'] = 'minimize'
         apps = skydive.app_names(set(expected.values()) | {skydive.Path('/Applications/Sharing.app')})
         recognizer = skydive.make_recognizer(vosk, model, apps)
         with tempfile.TemporaryDirectory() as folder:
             path = folder + '/speech.wav'
             for phrase in ('Hey Skydive', *expected, *controls, 'Hey computer', 'Hey Skydive please',
                            'Hey computer clothes shopping', "Hey computer don't close Finder",
+                           'Hey computer um close', 'Hey computer uh do not close Finder',
                            'Skydive', 'Hey there'):
                 subprocess.run(['say', '-v', 'Samantha', '-o', path, '--data-format=LEI16@16000',
                                 phrase], check=True, timeout=10)

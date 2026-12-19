@@ -99,7 +99,9 @@ def app_names(paths, known=None):
             if known and not all(map(known, words)):
                 phrases.add(' '.join(w if known(w) else ' '.join(w) for w in words))
             for phrase in phrases:
-                choices.setdefault('hey ' + phrase, {})[target] = path
+                key = without_hesitations('hey ' + phrase)
+                if key != 'hey':
+                    choices.setdefault(key, {})[target] = path
     # Prefer an exact stable app name over the optional beta alias.
     for key, candidates in list(choices.items()):
         if key.endswith(' beta') and all(p.stem.lower().endswith(' (beta)') for p in candidates.values()):
@@ -115,6 +117,12 @@ def installed_apps(model):
 
 
 ACTIONS = ('open', 'close', 'minimize', 'hide')
+FILLERS = ('um', 'uh', 'ah', 'uhm', 'uhh', 'ahh', 'umm')
+HESITATION = re.compile(r'(?:u+h*m+|u+h+|a+h+)')
+
+
+def without_hesitations(text):
+    return ' '.join(word for word in text.split() if not HESITATION.fullmatch(word))
 
 
 class Wake:
@@ -124,6 +132,8 @@ class Wake:
         self.ready = 0
 
     def accept(self, text, now):
+        # Keep unknown tokens and negations. Only remove whole hesitation sounds.
+        text = without_hesitations(text)
         verb = 'open'
         if text.startswith('hey computer '):
             if text in self.apps:  # An installed app has the same name as this command.
@@ -153,7 +163,7 @@ class Wake:
 def make_recognizer(vosk, model, apps):
     # Vosk silently drops unknown words. Never turn a long name into a shorter command.
     # Common greetings and near misses must have somewhere to go besides an app.
-    grammar = ['hey computer', 'please', '[unk]', 'hey rock bot',
+    grammar = [*FILLERS, 'hey computer', 'please', '[unk]', 'hey rock bot',
                'hey there', 'hey you', 'hey guys', 'hey how are you', 'hey everyone',
                'hey man', 'hey what is up', 'hey can you', 'hey google', 'hey alexa',
                'hey computer clothes shopping', 'hey computer do not close',
@@ -163,6 +173,11 @@ def make_recognizer(vosk, model, apps):
             grammar.append(phrase)
             name = phrase.removeprefix('hey ')
             grammar.extend(f'hey computer {verb} {name}' for verb in ACTIONS)
+            for filler in ('um', 'uh', 'ah'):
+                grammar.extend((f'hey {filler} {name}', f'{filler} {phrase}'))
+                for verb in ACTIONS:
+                    grammar.extend((f'hey computer {filler} {verb} {name}',
+                                    f'hey computer {verb} {filler} {name}'))
     return vosk.KaldiRecognizer(model, 16000, json.dumps(grammar))
 
 

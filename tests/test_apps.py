@@ -115,3 +115,29 @@ class AppTests(unittest.TestCase):
         apps = s.app_names([s.FINDER, Path('/Applications/Computer Close Finder.app')])
         s.Wake(4, apps).accept('hey computer close finder', 0)
         run.assert_not_called()
+
+    @patch.object(s, 'start_voice')
+    @patch.object(s.subprocess, 'run')
+    def test_hesitations_only(self, run, voice):
+        beta = Path('/Applications/T3 Code (Beta).app')
+        wake = s.Wake(4, s.app_names([beta, s.FINDER]))
+        for phrase in ('um hey uh', 'hey computer um close ah', 'hey uh computer do not close finder',
+                       'hey computer uh close [unk] finder', 'hey ah close finder',
+                       'hey umm computer never hide finder', 'hey computer uh close finder please'):
+            wake.accept(phrase, 0)
+        run.assert_not_called()
+        wake.accept('um hey uhh computer ah open umm t three uh code ahh', 1)
+        run.assert_called_once_with(['/usr/bin/open', str(beta)], check=True, timeout=10)
+        wake.accept('hey uh finder', 2)
+        self.assertEqual(run.call_count, 1)
+        wake.accept('hey uh uh sky ah dive', 5)
+        voice.assert_called_once_with()
+        for i, verb in enumerate(('close', 'hide', 'minimize')):
+            wake.accept(f'hey computer uhmm {verb} uhhh finder', 10 + i * 5)
+            self.assertEqual(run.call_args.args[0][-2:], [verb, str(s.FINDER)])
+
+    @patch.object(s.subprocess, 'run')
+    def test_hesitation_cannot_bypass_collision(self, run):
+        apps = s.app_names([s.FINDER, Path('/Applications/Computer Uh Close Finder.app')])
+        s.Wake(4, apps).accept('hey computer uh close finder', 0)
+        run.assert_not_called()
