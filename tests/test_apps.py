@@ -211,3 +211,64 @@ class AppTests(unittest.TestCase):
         wake.accept('hey computer show all tabs', 1)
         run.assert_called_once_with(
             ['/usr/bin/open', '/System/Applications/Mission Control.app'], check=True, timeout=10)
+
+    @patch.object(s.subprocess, 'run')
+    def test_open_browser_then_go_to(self, run):
+        chrome = Path('/Applications/Google Chrome.app')
+        apps = s.app_names([chrome, s.FINDER])
+        browsers = {name: path for name, path in apps.items() if path == chrome}
+        wake = s.Wake(4, apps, browsers)
+        for phrase in ('hey computer open chrome then go to', 'hey computer open finder then go to youtube dot com',
+                       'hey computer do not open chrome then go to youtube dot com',
+                       'hey computer open chrome then go to youtube dot com then close chrome'):
+            wake.accept(phrase, 0)
+        run.assert_not_called()
+        wake.accept('hey computer open chrome then go to youtube dot com', 0)
+        wake.accept('hey computer open google chrome then go to youtube dot com', 5)
+        self.assertEqual(run.call_count, 2)
+        for call in run.call_args_list:
+            self.assertEqual(call.args[0], ['/usr/bin/open', '-a', str(chrome), 'https://youtube.com'])
+
+    def test_browser_discovery_ignores_invalid_plists(self):
+        import plistlib
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            broken = root / 'Broken.app'
+            chrome = root / 'Google Chrome.app'
+            other = root / 'T3 Code.app'
+            for app in (broken, chrome, other):
+                (app / 'Contents').mkdir(parents=True)
+            (broken / 'Contents/Info.plist').write_bytes(b'<?xml version="1.0"?><')
+            (chrome / 'Contents/Info.plist').write_bytes(plistlib.dumps({
+                'CFBundleIdentifier': 'com.google.Chrome',
+            }))
+            (other / 'Contents/Info.plist').write_bytes(plistlib.dumps({
+                'CFBundleIdentifier': 'com.t3tools.t3code',
+                'CFBundleURLTypes': [{'CFBundleURLSchemes': ['http', 'https']}],
+            }))
+            self.assertEqual(s.browser_apps(s.app_names([broken, chrome, other])),
+                             {'hey chrome': chrome, 'hey google chrome': chrome})
+
+    def test_website_fallback_rejects_extra_words(self):
+        from unittest.mock import Mock
+        vosk = Mock()
+        decoder = vosk.KaldiRecognizer.return_value
+        decoder.AcceptWaveform.return_value = False
+        decoder.FinalResult.return_value = '{"text": "hey computer go to youtube"}'
+        for text in ('hey computer go to youtube please', 'hey computer go to [unk] then close'):
+            self.assertEqual(s.recognize_website(vosk, None, [b'audio'], text), '')
+
+    @patch.object(s.subprocess, 'run')
+    def test_chatgpt_pronunciation_alias(self, run):
+        app = Path('/Applications/ChatGPT.app')
+        wake = s.Wake(4, s.app_names([app]))
+        wake.accept('hey computer open chat u p t', 0)
+        wake.accept('hey computer open chat g p t', 5)
+        self.assertEqual(run.call_count, 2)
+        run.assert_called_with(['/usr/bin/open', str(app)], check=True, timeout=10)
+
+    def test_youtube_needs_more_than_one_sound(self):
+        for phrase in ('youtube', 'you tube', 'u tube', 'y o u t u b e dot com'):
+            self.assertEqual(s.website_url(phrase), 'https://youtube.com')
+        for phrase in ('you', 'u', '[unk]', 'you too'):
+            self.assertIsNone(s.website_url(phrase))

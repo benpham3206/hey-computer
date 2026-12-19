@@ -105,6 +105,8 @@ happens, repeat the whole phrase. The existing `--skydive` flag and login servic
 | Hey computer, close T3 Code | Ask T3 Code to quit |
 | Hey computer, minimize T3 Code | Minimize its front unminimized window |
 | Hey computer, hide T3 Code | Hide all its windows |
+| Hey computer, go to YouTube | Open YouTube in your default browser |
+| Hey computer, open Chrome then go to YouTube | Open YouTube in Google Chrome |
 | Hey computer, go to example dot com | Open https://example.com in your default browser |
 | Hey computer, show all tabs | Show open windows and Spaces in Mission Control |
 | Hey Aside | Open Aside |
@@ -125,7 +127,9 @@ The listener opens a matched bundle by path. It never runs dictated shell text.
 
 Say each dot in a website address. You can spell an unfamiliar name letter by
 letter and say “dash” for a hyphen. The command opens HTTPS domains and
-subdomains. It accepts domain names only.
+subdomains. Say “open [browser] then go to [domain]” in one utterance to send
+the site to an installed browser such as Chrome, Safari, Firefox, Edge, Brave, or Arc. “Chrome” and “Google Chrome” both
+work. “YouTube” can be spoken with or without “dot com.”
 
 Close, minimize and hide require the full **Hey computer** prefix. They only
 target a single running instance. Close requests a normal quit and leaves any

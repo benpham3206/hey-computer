@@ -47,6 +47,7 @@ class WakeTests(unittest.TestCase):
         model = vosk.Model(str(skydive.MODEL))
         expected = {
             'Hey Finder': skydive.FINDER,
+            'Hey computer open Chat G P T': skydive.Path('/Applications/ChatGPT.app'),
             'Hey computer, show all tabs': skydive.MISSION_CONTROL,
             'Hey um Finder': skydive.FINDER,
             'Hey computer, um, open T3 Code': skydive.Path('/Applications/T3 Code (Beta).app'),
@@ -101,6 +102,11 @@ class WakeTests(unittest.TestCase):
         import vosk
         vosk.SetLogLevel(-1)
         model = vosk.Model(str(s.MODEL))
+        apps = s.installed_apps(model)
+        chrome = s.Path('/Applications/Google Chrome.app')
+        apps.update({'hey chrome': chrome, 'hey google chrome': chrome})
+        browsers = s.browser_apps(apps)
+        browsers.update({'hey chrome': chrome, 'hey google chrome': chrome})
         with tempfile.TemporaryDirectory() as folder:
             path = folder + '/website.wav'
             for phrase, expected in (
@@ -108,27 +114,35 @@ class WakeTests(unittest.TestCase):
                 ('Hey computer go to x y z dot net', 'https://xyz.net'),
                 ('Hey computer go to news dot y combinator dot com', 'https://news.ycombinator.com'),
                 ('Hey computer do not go to example dot com', None),
+                ('Hey computer go to YouTube', 'https://youtube.com'),
+                ('Hey computer open Chrome then go to YouTube', 'chrome'),
+                ('Hey computer open Google Chrome then go to YouTube dot com', 'chrome'),
+                ('Hey computer open Chrome then go to you too', None),
+                ('Hey computer open Chrome then go to', None),
             ):
                 subprocess.run(['say', '-v', 'Samantha', '-o', path,
                                 '--data-format=LEI16@16000', phrase], check=True, timeout=10)
                 with wave.open(path) as audio:
                     data = audio.readframes(audio.getnframes()) + bytes(48000)
-                recognizer = s.make_recognizer(vosk, model, s.installed_apps(model))
+                recognizer = s.make_recognizer(vosk, model, apps, browsers)
                 chunks = []
                 with patch.object(subprocess, 'run') as run:
-                    wake = Wake(4)
+                    wake = Wake(4, apps, browsers)
                     for offset in range(0, len(data), 3200):
                         chunk = data[offset:offset + 3200]
                         chunks.append(chunk)
                         if recognizer.AcceptWaveform(chunk):
                             text = json.loads(recognizer.Result())['text']
-                            if text.startswith(s.WEBSITE_PREFIX):
+                            if s.website_request(s.website_phrase(text)) is not None:
                                 end = offset + 3200 * (1 + s.WEBSITE_TAIL_BLOCKS)
                                 chunks.extend(data[i:i + 3200] for i in range(offset + 3200, end, 3200))
-                                wake.accept(s.recognize_website(vosk, model, chunks, text), 0)
+                                wake.accept(s.recognize_website(vosk, model, chunks, text, browsers), 0)
                                 break
                             chunks.clear()
-                    if expected:
+                    if expected == 'chrome':
+                        run.assert_called_once_with(['/usr/bin/open', '-a', str(chrome), 'https://youtube.com'],
+                                                    check=True, timeout=10)
+                    elif expected:
                         run.assert_called_once_with(['/usr/bin/open', expected], check=True, timeout=10)
                     else:
                         run.assert_not_called()

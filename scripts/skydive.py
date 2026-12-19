@@ -3,12 +3,14 @@ import argparse
 from collections import deque
 import json
 import os
+import plistlib
 import re
 import unicodedata
 from pathlib import Path
 import subprocess
 import sys
 import time
+from xml.parsers.expat import ExpatError
 
 MODEL = Path(__file__).resolve().parents[1] / 'models/vosk-model-small-en-us-0.15'
 VOICE = '''
@@ -92,7 +94,12 @@ def app_names(paths, known=None):
         target = path.resolve()
         name = path.stem
         split = re.sub(r'(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])', ' ', name)
-        for variant in (name, split, name.lower()):
+        variants = (name, split, name.lower())
+        if name.casefold() == 'google chrome':
+            variants += ('chrome',)
+        elif name.casefold() == 'chatgpt':
+            variants += ('chat u p t', 'chat gee pee tee')
+        for variant in variants:
             words = list(spoken(variant))
             if not words:
                 continue
@@ -117,9 +124,33 @@ def installed_apps(model):
     return apps
 
 
+BROWSER_IDS = {
+    'com.apple.Safari', 'com.apple.SafariTechnologyPreview',
+    'com.google.Chrome', 'com.google.Chrome.beta', 'com.google.Chrome.canary',
+    'org.mozilla.firefox', 'org.mozilla.firefoxdeveloperedition', 'org.mozilla.nightly',
+    'com.microsoft.edgemac', 'com.brave.Browser', 'com.brave.Browser.beta',
+    'company.thebrowser.Browser', 'company.thebrowser.dia', 'com.vivaldi.Vivaldi',
+    'com.operasoftware.Opera', 'com.kagi.kagimacOS', 'org.mozilla.firefox.zen',
+}
+
+
+def browser_apps(apps):
+    paths = set()
+    for path in set(apps.values()):
+        try:
+            with (path / 'Contents/Info.plist').open('rb') as file:
+                identifier = plistlib.load(file).get('CFBundleIdentifier')
+        except (OSError, ValueError, TypeError, AttributeError, plistlib.InvalidFileException, ExpatError):
+            continue
+        if isinstance(identifier, str) and identifier in BROWSER_IDS:
+            paths.add(path)
+    return {name: path for name, path in apps.items() if path in paths}
+
+
 MISSION_CONTROL_PHRASE = 'hey computer show all tabs'
 MISSION_CONTROL = Path('/System/Applications/Mission Control.app')
 WEBSITE_PREFIX = 'hey computer go to '
+BROWSER_CHAIN = re.compile(r'hey computer open (.+?) then go to(?: (.*))?')
 WEBSITE_TAIL_BLOCKS = 9
 ACTIONS = ('open', 'close', 'minimize', 'hide')
 FILLERS = ('um', 'uh', 'ah', 'uhm', 'uhh', 'ahh', 'umm')
@@ -136,12 +167,23 @@ def website_phrase(text):
     for word in words:
         if not HESITATION.fullmatch(word):
             prefix.append(word)
-            if len(prefix) == 4:
+            if prefix[-2:] == ['go', 'to']:
                 break
     return ' '.join((*prefix, *words))
 
 
+def website_request(phrase):
+    if phrase.startswith(WEBSITE_PREFIX):
+        return '', phrase.removeprefix(WEBSITE_PREFIX)
+    match = BROWSER_CHAIN.fullmatch(phrase)
+    if match:
+        return 'hey ' + match[1], match[2] or ''
+    return None
+
+
 def website_url(words):
+    if words.removesuffix(' dot com') in ('youtube', 'you tube', 'u tube', 'y o u t u b e'):
+        return 'https://youtube.com'
     labels = [[]]
     for word in words.replace('.', ' dot ').split():
         if word == 'dot':
@@ -165,20 +207,27 @@ def website_url(words):
 
 
 class Wake:
-    def __init__(self, cooldown, apps=None):
+    def __init__(self, cooldown, apps=None, browsers=None):
         self.apps = apps or {}
+        self.browsers = browsers or {}
         self.cooldown = cooldown
         self.ready = 0
 
     def accept(self, text, now):
         # Keep unknown tokens and negations. Only remove whole hesitation sounds.
         site = website_phrase(text)
-        if site.startswith(WEBSITE_PREFIX):
-            url = website_url(site.removeprefix(WEBSITE_PREFIX))
-            if url and now >= self.ready and site not in self.apps:
+        request = website_request(site)
+        if request is not None:
+            name, domain = request
+            app = self.browsers.get(name)
+            url = website_url(domain)
+            if url and (not name or app) and now >= self.ready and site not in self.apps:
                 self.ready = now + self.cooldown
+                command = ['/usr/bin/open']
+                if app:
+                    command.extend(['-a', str(app)])
                 try:
-                    subprocess.run(['/usr/bin/open', url], check=True, timeout=10)
+                    subprocess.run([*command, url], check=True, timeout=10)
                 except (OSError, subprocess.SubprocessError) as error:
                     print(f'Could not open website: {error}', file=sys.stderr)
             return
@@ -236,10 +285,16 @@ class WakeConfirmation:
         if words[:2] == ['hey', 'computer']:
             self.shown = True
             request = ' '.join(words[2:])
-            if text.startswith(WEBSITE_PREFIX):
-                url = website_url(text.removeprefix(WEBSITE_PREFIX))
+            if request in ('open chat u p t', 'open chat g p t', 'open chat gee pee tee'):
+                request = 'open ChatGPT'
+            site = website_request(website_phrase(text))
+            if site:
+                name, domain = site
+                url = website_url(domain)
                 if url:
                     request = 'go to ' + url.removeprefix('https://')
+                    if name:
+                        request = f"open {name.removeprefix('hey ')} then {request}"
             self.send(request.replace('[unk]', '…'), final)
         elif self.shown:
             self.send(None, True)
@@ -269,7 +324,7 @@ class WakeConfirmation:
             print(f'Wake confirmation failed: {error}', file=sys.stderr)
 
 
-def make_recognizer(vosk, model, apps):
+def make_recognizer(vosk, model, apps, browsers=None):
     # Vosk silently drops unknown words. Never turn a long name into a shorter command.
     # Common greetings and near misses must have somewhere to go besides an app.
     grammar = [*FILLERS, 'hey computer', 'please', '[unk]', 'hey rock bot',
@@ -281,9 +336,18 @@ def make_recognizer(vosk, model, apps):
                     'hey computer do not show all tabs', "hey computer don't show all tabs"))
     for filler in ('um', 'uh', 'ah'):
         grammar.append(f'hey computer {filler} show all tabs')
-    for domain in ('example dot com', 'website dot com', 'google dot com',
-                   'apple dot com', 'wikipedia dot org', 'github dot com'):
-        grammar.append(WEBSITE_PREFIX + domain)
+    domains = ('example dot com', 'website dot com', 'google dot com', 'apple dot com',
+               'wikipedia dot org', 'github dot com', 'youtube', 'youtube dot com',
+               'you tube', 'you tube dot com', 'u tube', 'u tube dot com', 'y o u t u b e dot com')
+    grammar.extend(WEBSITE_PREFIX + domain for domain in domains)
+    for phrase in sorted(browsers or {}):
+        name = phrase.removeprefix('hey ')
+        if all(model.vosk_model_find_word(w) >= 0 for w in name.split()):
+            chain = f'hey computer open {name} then go to '
+            grammar.extend(chain + domain for domain in (*domains, '[unk]'))
+            grammar.append(chain.strip())
+            grammar.append(f"hey computer don't open {name} then go to [unk]")
+            grammar.append(f"hey computer open {name} don't go to [unk]")
     grammar.extend(('hey computer go to [unk]', 'hey computer do not go to [unk]',
                     "hey computer don't go to [unk]"))
     for filler in FILLERS:
@@ -301,7 +365,7 @@ def make_recognizer(vosk, model, apps):
     return vosk.KaldiRecognizer(model, 16000, json.dumps(grammar))
 
 
-def recognize_website(vosk, model, chunks, gated_phrase):
+def recognize_website(vosk, model, chunks, gated_phrase, browsers=None):
     # Decode the same audio with the full vocabulary only after the wake grammar
     # detects the website command. Require the complete request in both passes.
     recognizer = vosk.KaldiRecognizer(model, 16000)
@@ -311,15 +375,27 @@ def recognize_website(vosk, model, chunks, gated_phrase):
             phrases.append(json.loads(recognizer.Result())['text'])
     phrases.append(json.loads(recognizer.FinalResult())['text'])
     phrase = website_phrase(' '.join(phrases))
-    if phrase.startswith('the computer go to '):
+    if phrase.startswith('the computer '):
         phrase = 'hey ' + phrase.removeprefix('the ')
-    if not phrase.startswith(WEBSITE_PREFIX):
+    gated = website_request(gated_phrase)
+    decoded = website_request(phrase)
+    if not gated or not decoded:
         return ''
+    gated_name, gated_domain = gated
+    decoded_name, decoded_domain = decoded
+    if gated_name or decoded_name:
+        browsers = browsers or {}
+        if gated_name not in browsers or browsers[gated_name] != browsers.get(decoded_name):
+            return ''
     # The general English model sometimes hears GitHub as "get half".
-    if gated_phrase == WEBSITE_PREFIX + 'github dot com' and phrase == WEBSITE_PREFIX + 'get half dot com':
+    if gated_domain == 'github dot com' and decoded_domain == 'get half dot com':
         return gated_phrase
-    gated_url = website_url(gated_phrase.removeprefix(WEBSITE_PREFIX))
-    if gated_url and gated_url != website_url(phrase.removeprefix(WEBSITE_PREFIX)):
+    gated_url = website_url(gated_domain)
+    if gated_url:
+        if gated_url != website_url(decoded_domain):
+            return ''
+    elif ('[unk]' not in gated_domain.split()
+          or set(gated_domain.split()) & {'then', "don't", 'not', 'never', 'please', 'slash'}):
         return ''
     return phrase
 
@@ -356,8 +432,9 @@ def listen(args):
     vosk.SetLogLevel(-1)
     model = vosk.Model(str(MODEL))
     apps = installed_apps(model)
-    recognizer = make_recognizer(vosk, model, apps)
-    wake = Wake(args.cooldown, apps)
+    browsers = browser_apps(apps)
+    recognizer = make_recognizer(vosk, model, apps, browsers)
+    wake = Wake(args.cooldown, apps, browsers)
     confirmation = WakeConfirmation(build_confirmation())
     with sd.RawInputStream(device=args.device, samplerate=16000, channels=1,
                            dtype='int16') as stream:
@@ -392,7 +469,7 @@ def listen(args):
                 if blocks_left > 1:
                     website = gated, blocks_left - 1
                 else:
-                    phrase = recognize_website(vosk, model, utterance, gated)
+                    phrase = recognize_website(vosk, model, utterance, gated, browsers)
                     confirmation.observe(phrase, final=True)
                     wake.accept(phrase, time.monotonic())
                     website = None
@@ -402,7 +479,7 @@ def listen(args):
             if recognizer.AcceptWaveform(chunk):
                 phrase = json.loads(recognizer.Result())['text']
                 normalized = website_phrase(phrase)
-                if normalized.startswith(WEBSITE_PREFIX):
+                if website_request(normalized) is not None:
                     confirmation.observe(phrase)
                     website = normalized, WEBSITE_TAIL_BLOCKS
                     continue
