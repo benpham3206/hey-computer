@@ -86,3 +86,47 @@ class WakeTests(unittest.TestCase):
                         run.assert_called_once_with(['/usr/bin/open', str(expected_app)], check=True, timeout=10)
                     else:
                         run.assert_not_called()
+
+    def test_website_speech(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        import wave
+        from scripts import skydive as s
+        if sys.platform != 'darwin' or not s.MODEL.is_dir():
+            self.skipTest('Needs macOS and the local speech model')
+        import vosk
+        vosk.SetLogLevel(-1)
+        model = vosk.Model(str(s.MODEL))
+        with tempfile.TemporaryDirectory() as folder:
+            path = folder + '/website.wav'
+            for phrase, expected in (
+                ('Hey computer, go to example dot com', 'https://example.com'),
+                ('Hey computer go to x y z dot net', 'https://xyz.net'),
+                ('Hey computer go to news dot y combinator dot com', 'https://news.ycombinator.com'),
+                ('Hey computer do not go to example dot com', None),
+            ):
+                subprocess.run(['say', '-v', 'Samantha', '-o', path,
+                                '--data-format=LEI16@16000', phrase], check=True, timeout=10)
+                with wave.open(path) as audio:
+                    data = audio.readframes(audio.getnframes()) + bytes(48000)
+                recognizer = s.make_recognizer(vosk, model, s.installed_apps(model))
+                chunks = []
+                with patch.object(subprocess, 'run') as run:
+                    wake = Wake(4)
+                    for offset in range(0, len(data), 3200):
+                        chunk = data[offset:offset + 3200]
+                        chunks.append(chunk)
+                        if recognizer.AcceptWaveform(chunk):
+                            text = json.loads(recognizer.Result())['text']
+                            if text.startswith(s.WEBSITE_PREFIX):
+                                end = offset + 3200 * (1 + s.WEBSITE_TAIL_BLOCKS)
+                                chunks.extend(data[i:i + 3200] for i in range(offset + 3200, end, 3200))
+                                wake.accept(s.recognize_website(vosk, model, chunks, text), 0)
+                                break
+                            chunks.clear()
+                    if expected:
+                        run.assert_called_once_with(['/usr/bin/open', expected], check=True, timeout=10)
+                    else:
+                        run.assert_not_called()

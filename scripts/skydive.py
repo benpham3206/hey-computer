@@ -1,5 +1,6 @@
 """Local macOS listener for installed apps and Skydive voice."""
 import argparse
+from collections import deque
 import json
 import os
 import re
@@ -116,6 +117,8 @@ def installed_apps(model):
     return apps
 
 
+WEBSITE_PREFIX = 'hey computer go to '
+WEBSITE_TAIL_BLOCKS = 9
 ACTIONS = ('open', 'close', 'minimize', 'hide')
 FILLERS = ('um', 'uh', 'ah', 'uhm', 'uhh', 'ahh', 'umm')
 HESITATION = re.compile(r'(?:u+h*m+|u+h+|a+h+)')
@@ -123,6 +126,40 @@ HESITATION = re.compile(r'(?:u+h*m+|u+h+|a+h+)')
 
 def without_hesitations(text):
     return ' '.join(word for word in text.split() if not HESITATION.fullmatch(word))
+
+
+def website_phrase(text):
+    words = iter(text.split())
+    prefix = []
+    for word in words:
+        if not HESITATION.fullmatch(word):
+            prefix.append(word)
+            if len(prefix) == 4:
+                break
+    return ' '.join((*prefix, *words))
+
+
+def website_url(words):
+    labels = [[]]
+    for word in words.replace('.', ' dot ').split():
+        if word == 'dot':
+            labels.append([])
+        elif word in ('dash', 'hyphen'):
+            labels[-1].append('-')
+        elif word in DIGITS:
+            labels[-1].append(str(DIGITS.index(word)))
+        elif re.fullmatch(r'[a-z0-9]+', word):
+            labels[-1].append(word)
+        else:
+            return None
+    parts = [''.join(label) for label in labels]
+    host = '.'.join(parts)
+    if (len(parts) < 2 or len(host) > 253 or not re.fullmatch(r'[a-z]{2,63}', parts[-1])
+            or any(not re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', part) for part in parts)
+            or any(sum(len(word) > 1 for word in segment.split()) > 1
+                   for label in labels for segment in ' '.join(label).split('-'))):
+        return None
+    return 'https://' + host
 
 
 class Wake:
@@ -133,6 +170,16 @@ class Wake:
 
     def accept(self, text, now):
         # Keep unknown tokens and negations. Only remove whole hesitation sounds.
+        site = website_phrase(text)
+        if site.startswith(WEBSITE_PREFIX):
+            url = website_url(site.removeprefix(WEBSITE_PREFIX))
+            if url and now >= self.ready and site not in self.apps:
+                self.ready = now + self.cooldown
+                try:
+                    subprocess.run(['/usr/bin/open', url], check=True, timeout=10)
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f'Could not open website: {error}', file=sys.stderr)
+            return
         text = without_hesitations(text)
         verb = 'open'
         if text.startswith('hey computer '):
@@ -200,6 +247,11 @@ def make_recognizer(vosk, model, apps):
                'hey man', 'hey what is up', 'hey can you', 'hey google', 'hey alexa',
                'hey computer clothes shopping', 'hey computer do not close',
                "hey computer don't close", 'hey computer never close']
+    for domain in ('example dot com', 'website dot com', 'google dot com',
+                   'apple dot com', 'wikipedia dot org', 'github dot com'):
+        grammar.append(WEBSITE_PREFIX + domain)
+    grammar.extend(('hey computer go to [unk]', 'hey computer do not go to [unk]',
+                    "hey computer don't go to [unk]"))
     for filler in FILLERS:
         grammar.extend((f'{filler} hey computer', f'hey {filler} computer'))
     for phrase in (*VOICE_PHRASES, *sorted(apps)):
@@ -213,6 +265,29 @@ def make_recognizer(vosk, model, apps):
                     grammar.extend((f'hey computer {filler} {verb} {name}',
                                     f'hey computer {verb} {filler} {name}'))
     return vosk.KaldiRecognizer(model, 16000, json.dumps(grammar))
+
+
+def recognize_website(vosk, model, chunks, gated_phrase):
+    # Decode the same audio with the full vocabulary only after the wake grammar
+    # detects the website command. Require the complete request in both passes.
+    recognizer = vosk.KaldiRecognizer(model, 16000)
+    phrases = []
+    for chunk in chunks:
+        if recognizer.AcceptWaveform(chunk):
+            phrases.append(json.loads(recognizer.Result())['text'])
+    phrases.append(json.loads(recognizer.FinalResult())['text'])
+    phrase = website_phrase(' '.join(phrases))
+    if phrase.startswith('the computer go to '):
+        phrase = 'hey ' + phrase.removeprefix('the ')
+    if not phrase.startswith(WEBSITE_PREFIX):
+        return ''
+    # The general English model sometimes hears GitHub as "get half".
+    if gated_phrase == WEBSITE_PREFIX + 'github dot com' and phrase == WEBSITE_PREFIX + 'get half dot com':
+        return gated_phrase
+    gated_url = website_url(gated_phrase.removeprefix(WEBSITE_PREFIX))
+    if gated_url and gated_url != website_url(phrase.removeprefix(WEBSITE_PREFIX)):
+        return ''
+    return phrase
 
 
 def listener_lock():
@@ -258,10 +333,15 @@ def listen(args):
         elif not args.quiet:
             print('Listening for Hey + app name or Hey computer + action + app name. Ctrl+C stops listening.')
         blocks = 0
+        # At most twelve seconds of audio, held only in memory.
+        utterance = deque(maxlen=120)
+        website = None
         while True:
             data, overflow = stream.read(1600)
             if overflow:
                 recognizer.Reset()
+                utterance.clear()
+                website = None
                 confirmation.observe('', final=True)
                 continue
             if args.background and blocks >= 0:
@@ -271,9 +351,26 @@ def listen(args):
                     blocks = -1
                 elif blocks == 30:
                     print('Silent input. Check Microphone access for Python and the input device.')
-            if recognizer.AcceptWaveform(bytes(data)):
+            chunk = bytes(data)
+            utterance.append(chunk)
+            if website is not None:
+                gated, blocks_left = website
+                if blocks_left > 1:
+                    website = gated, blocks_left - 1
+                else:
+                    wake.accept(recognize_website(vosk, model, utterance, gated), time.monotonic())
+                    website = None
+                    utterance.clear()
+                    recognizer.Reset()
+                continue
+            if recognizer.AcceptWaveform(chunk):
                 phrase = json.loads(recognizer.Result())['text']
                 confirmation.observe(phrase, final=True)
+                normalized = website_phrase(phrase)
+                if normalized.startswith(WEBSITE_PREFIX):
+                    website = normalized, WEBSITE_TAIL_BLOCKS
+                    continue
+                utterance.clear()
                 wake.accept(phrase, time.monotonic())
             elif not confirmation.shown:
                 confirmation.observe(json.loads(recognizer.PartialResult())['partial'])

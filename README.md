@@ -105,6 +105,7 @@ happens, repeat the whole phrase. The existing `--skydive` flag and login servic
 | Hey computer, close T3 Code | Ask T3 Code to quit |
 | Hey computer, minimize T3 Code | Minimize its front unminimized window |
 | Hey computer, hide T3 Code | Hide all its windows |
+| Hey computer, go to example dot com | Open https://example.com in your default browser |
 | Hey Aside | Open Aside |
 | Hey T3 Code | Open T3 Code (Beta) |
 | Hey computer, open T3 Code | Open the same app |
@@ -120,6 +121,10 @@ opens the stable build. Ambiguous phrases are skipped. Finder and Skydive have r
 Recognition runs locally in English. Some brand names may need spelling
 one letter at a time. Speech can be misheard and anyone nearby can trigger a launch.
 The listener opens a matched bundle by path. It never runs dictated shell text.
+
+Say each dot in a website address. You can spell an unfamiliar name letter by
+letter and say “dash” for a hyphen. The command opens HTTPS domains and
+subdomains. It accepts domain names only.
 
 Close, minimize and hide require the full **Hey computer** prefix. They only
 target a single running instance. Close requests a normal quit and leaves any

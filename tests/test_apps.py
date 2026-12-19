@@ -158,3 +158,33 @@ class AppTests(unittest.TestCase):
         show.return_value.poll.return_value = 0
         confirmation.observe('hey computer', final=True)
         self.assertEqual(show.call_count, 2)
+
+    @patch.object(s.subprocess, 'run')
+    def test_go_to_website(self, run):
+        wake = s.Wake(4)
+        for phrase in ('go to example dot com', 'hey computer go to',
+                       'hey computer go to localhost', 'hey computer go to example dot com slash login',
+                       'hey computer go to example dot c0m', 'hey computer go to file:///tmp',
+                       'hey computer do not go to example dot com', 'hey computer go to [unk] dot com',
+                       'hey computer go to one two seven dot zero dot zero dot one'):
+            wake.accept(phrase, 0)
+        run.assert_not_called()
+        for now, phrase, domain in (
+            (0, 'hey computer uh go to example dot com', 'example.com'),
+            (5, 'hey computer go to docs dot python dot org', 'docs.python.org'),
+            (10, 'hey computer go to a b c dash one dot net', 'abc-1.net'),
+            (15, 'hey computer go to my dash site dot com', 'my-site.com'),
+            (20, 'hey computer go to example dot ah dot com', 'example.ah.com'),
+        ):
+            wake.accept(phrase, now)
+            run.assert_called_with(['/usr/bin/open', 'https://' + domain], check=True, timeout=10)
+        self.assertEqual(run.call_count, 5)
+
+    def test_website_disagreement(self):
+        from unittest.mock import Mock
+        vosk = Mock()
+        decoder = vosk.KaldiRecognizer.return_value
+        decoder.AcceptWaveform.return_value = False
+        decoder.FinalResult.return_value = '{"text": "the computer go to apple dot com"}'
+        phrase = s.recognize_website(vosk, None, [b'audio'], 'hey computer go to google dot com')
+        self.assertEqual(phrase, '')
