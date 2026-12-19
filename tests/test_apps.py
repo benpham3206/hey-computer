@@ -142,22 +142,33 @@ class AppTests(unittest.TestCase):
         s.Wake(4, apps).accept('hey computer uh close finder', 0)
         run.assert_not_called()
 
+    @patch.object(s.os, 'set_blocking')
     @patch.object(s.subprocess, 'Popen')
-    def test_confirmation_once_per_utterance(self, show):
+    def test_confirmation_streams_request(self, show, set_blocking):
+        import json
         confirmation = s.WakeConfirmation('/example/banner')
+        show.return_value.poll.return_value = None
+        show.return_value.stdin.write.side_effect = len
         for phrase in ('hey', 'say hey computer', 'hey finder', ''):
             confirmation.observe(phrase, final=True)
         show.assert_not_called()
         confirmation.observe('hey uh computer')
-        confirmation.observe('hey computer open finder')
+        confirmation.observe('hey computer open')
+        confirmation.observe('hey computer open')
         confirmation.observe('hey computer open finder', final=True)
+        confirmation.observe('hey computer go to example dot com', final=True)
+        confirmation.observe('hey computer close finder')
+        confirmation.observe('', final=True)
         show.assert_called_once()
-        show.return_value.poll.return_value = None
-        confirmation.observe('hey computer', final=True)
-        show.assert_called_once()  # Keep one banner while it's visible.
-        show.return_value.poll.return_value = 0
-        confirmation.observe('hey computer', final=True)
-        self.assertEqual(show.call_count, 2)
+        output = show.return_value.stdin.write.call_args_list
+        self.assertEqual([json.loads(call.args[0]) for call in output], [
+            {'request': '', 'final': False},
+            {'request': 'open', 'final': False},
+            {'request': 'open finder', 'final': True},
+            {'request': 'go to example.com', 'final': True},
+            {'request': 'close finder', 'final': False},
+            {'request': None, 'final': True},
+        ])
 
     @patch.object(s.subprocess, 'run')
     def test_go_to_website(self, run):

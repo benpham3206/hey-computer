@@ -225,18 +225,44 @@ class WakeConfirmation:
         self.executable = executable
         self.shown = False
         self.banner = None
+        self.last_message = None
 
     def observe(self, text, *, final=False):
         words = without_hesitations(text).split()
-        if not self.shown and words[:2] == ['hey', 'computer']:
+        if words[:2] == ['hey', 'computer']:
             self.shown = True
-            if self.executable and (self.banner is None or self.banner.poll() is not None):
-                try:
-                    self.banner = subprocess.Popen([str(self.executable)])
-                except OSError as error:
-                    print(f'Wake confirmation failed: {error}', file=sys.stderr)
+            request = ' '.join(words[2:])
+            if text.startswith(WEBSITE_PREFIX):
+                url = website_url(text.removeprefix(WEBSITE_PREFIX))
+                if url:
+                    request = 'go to ' + url.removeprefix('https://')
+            self.send(request.replace('[unk]', '…'), final)
+        elif self.shown:
+            self.send(None, True)
+            self.shown = False
         if final:
             self.shown = False
+
+    def send(self, request, final):
+        if not self.executable:
+            return
+        message = (json.dumps({'request': request[:100] if request is not None else None,
+                               'final': final}, ensure_ascii=False) + '\n').encode()
+        try:
+            if self.banner is None or self.banner.poll() is not None:
+                if request is None:
+                    return
+                self.last_message = None
+                self.banner = subprocess.Popen([str(self.executable)], stdin=subprocess.PIPE,
+                                               bufsize=0)
+                os.set_blocking(self.banner.stdin.fileno(), False)
+            if message != self.last_message or final:
+                if self.banner.stdin.write(message) == len(message):
+                    self.last_message = None if final else message
+        except BlockingIOError:
+            pass
+        except OSError as error:
+            print(f'Wake confirmation failed: {error}', file=sys.stderr)
 
 
 def make_recognizer(vosk, model, apps):
@@ -358,21 +384,24 @@ def listen(args):
                 if blocks_left > 1:
                     website = gated, blocks_left - 1
                 else:
-                    wake.accept(recognize_website(vosk, model, utterance, gated), time.monotonic())
+                    phrase = recognize_website(vosk, model, utterance, gated)
+                    confirmation.observe(phrase, final=True)
+                    wake.accept(phrase, time.monotonic())
                     website = None
                     utterance.clear()
                     recognizer.Reset()
                 continue
             if recognizer.AcceptWaveform(chunk):
                 phrase = json.loads(recognizer.Result())['text']
-                confirmation.observe(phrase, final=True)
                 normalized = website_phrase(phrase)
                 if normalized.startswith(WEBSITE_PREFIX):
+                    confirmation.observe(phrase)
                     website = normalized, WEBSITE_TAIL_BLOCKS
                     continue
+                confirmation.observe(phrase, final=True)
                 utterance.clear()
                 wake.accept(phrase, time.monotonic())
-            elif not confirmation.shown:
+            else:
                 confirmation.observe(json.loads(recognizer.PartialResult())['partial'])
 
 
