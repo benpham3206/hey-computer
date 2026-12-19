@@ -45,13 +45,20 @@ class WakeTests(unittest.TestCase):
         import vosk
         vosk.SetLogLevel(-1)
         model = vosk.Model(str(skydive.MODEL))
-        apps = skydive.app_names([skydive.FINDER, skydive.Path('/Applications/Aside.app'),
-                                  skydive.Path('/Applications/Grok Bot.app')])
+        expected = {
+            'Hey Finder': skydive.FINDER,
+            'Hey computer, open Finder': skydive.FINDER,
+            'Hey Aside': skydive.Path('/Applications/Aside.app'),
+            'Hey Grok Bot': skydive.Path('/Applications/Grok Bot.app'),
+            'Hey T3 Code': skydive.Path('/Applications/T3 Code (Beta).app'),
+            'Hey computer, open T3 Code': skydive.Path('/Applications/T3 Code (Beta).app'),
+        }
+        apps = skydive.app_names(set(expected.values()))
         recognizer = skydive.make_recognizer(vosk, model, apps)
         with tempfile.TemporaryDirectory() as folder:
             path = folder + '/speech.wav'
-            for phrase in ('Hey Skydive', 'Hey Aside', 'Hey Finder', 'Hey Grok Bot',
-                           'Hey computer', 'Hey Skydive please', 'Skydive', 'Hey there'):
+            for phrase in ('Hey Skydive', *expected, 'Hey computer', 'Hey Skydive please',
+                           'Skydive', 'Hey there'):
                 subprocess.run(['say', '-v', 'Samantha', '-o', path, '--data-format=LEI16@16000',
                                 phrase], check=True, timeout=10)
                 with wave.open(path) as audio:
@@ -63,8 +70,8 @@ class WakeTests(unittest.TestCase):
                             wake.accept(json.loads(recognizer.Result())['text'], i / 32000)
                     self.assertEqual(start.call_count, int(phrase == 'Hey Skydive'), phrase)
 
-                    if phrase in ('Hey Aside', 'Hey Finder', 'Hey Grok Bot'):
-                        expected_app = apps[phrase.lower()]
+                    if phrase in expected:
+                        expected_app = expected[phrase]
                         run.assert_called_once_with(['/usr/bin/open', str(expected_app)], check=True, timeout=10)
                     else:
                         run.assert_not_called()

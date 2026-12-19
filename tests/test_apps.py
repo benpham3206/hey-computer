@@ -66,3 +66,29 @@ class AppTests(unittest.TestCase):
             alias.symlink_to(app)
             names = s.app_names([app, alias])
             self.assertEqual(names['hey feedback assistant'].resolve(), app.resolve())
+
+    @patch.object(s, 'start_voice')
+    @patch.object(s.subprocess, 'run')
+    def test_computer_open_and_beta_alias(self, run, voice):
+        beta = Path('/Applications/T3 Code (Beta).app')
+        apps = s.app_names([beta, s.FINDER])
+        wake = s.Wake(4, apps)
+        for text in ('hey computer', 'hey computer open', 'open finder',
+                     'hey computer finder', 'hey computer open finder please'):
+            wake.accept(text, 0)
+        run.assert_not_called()
+        for i, text in enumerate(('hey t three code', 'hey computer open t three code',
+                                  'hey t three code beta', 'hey computer open finder')):
+            wake.accept(text, i * 5)
+            target = s.FINDER if i == 3 else beta
+            run.assert_called_with(['/usr/bin/open', str(target)], check=True, timeout=10)
+        self.assertEqual(run.call_count, 4)
+        wake.accept('hey computer open skydive', 20)
+        voice.assert_called_once_with()
+
+    def test_stable_app_owns_short_name(self):
+        stable = Path('/Applications/T3 Code.app')
+        beta = Path('/Applications/T3 Code (Beta).app')
+        apps = s.app_names([stable, beta])
+        self.assertEqual(apps['hey t three code'], stable)
+        self.assertEqual(apps['hey t three code beta'], beta)

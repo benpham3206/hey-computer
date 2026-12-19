@@ -100,6 +100,10 @@ def app_names(paths, known=None):
                 phrases.add(' '.join(w if known(w) else ' '.join(w) for w in words))
             for phrase in phrases:
                 choices.setdefault('hey ' + phrase, {})[target] = path
+    # Prefer an exact stable app name over the optional beta alias.
+    for key, candidates in list(choices.items()):
+        if key.endswith(' beta') and all(p.stem.lower().endswith(' (beta)') for p in candidates.values()):
+            choices.setdefault(key.removesuffix(' beta'), candidates)
     return {key: next(iter(paths.values())) for key, paths in choices.items()
             if len(paths) == 1 and key not in VOICE_PHRASES}
 
@@ -110,6 +114,9 @@ def installed_apps(model):
     return apps
 
 
+OPEN_PREFIX = 'hey computer open '
+
+
 class Wake:
     def __init__(self, cooldown, apps=None):
         self.apps = apps or {}
@@ -117,6 +124,8 @@ class Wake:
         self.ready = 0
 
     def accept(self, text, now):
+        if text.startswith(OPEN_PREFIX):
+            text = 'hey ' + text.removeprefix(OPEN_PREFIX)
         if now < self.ready or (text not in VOICE_PHRASES and text not in self.apps):
             return
         self.ready = now + self.cooldown
@@ -132,12 +141,13 @@ class Wake:
 def make_recognizer(vosk, model, apps):
     # Vosk silently drops unknown words. Never turn a long name into a shorter command.
     # Common greetings and near misses must have somewhere to go besides an app.
-    grammar = [*VOICE_PHRASES, 'hey computer', 'please', '[unk]', 'hey rock bot',
+    grammar = ['hey computer', 'please', '[unk]', 'hey rock bot',
                'hey there', 'hey you', 'hey guys', 'hey how are you', 'hey everyone',
                'hey man', 'hey what is up', 'hey can you', 'hey google', 'hey alexa']
-    for phrase in sorted(apps):
+    for phrase in (*VOICE_PHRASES, *sorted(apps)):
         if all(model.vosk_model_find_word(w) >= 0 for w in phrase.split()):
             grammar.append(phrase)
+            grammar.append(OPEN_PREFIX + phrase.removeprefix('hey '))
     return vosk.KaldiRecognizer(model, 16000, json.dumps(grammar))
 
 
@@ -181,7 +191,7 @@ def listen(args):
             print(f'Listener PID {os.getpid()} opened the microphone.')
             print(f'Indexed {len(set(apps.values()))} apps. Skydive voice enabled.')
         elif not args.quiet:
-            print('Listening for Hey + app name or Hey Skydive. Ctrl+C stops listening.')
+            print('Listening for Hey + app name or Hey computer, open + app name. Ctrl+C stops listening.')
         blocks = 0
         while True:
             data, overflow = stream.read(1600)

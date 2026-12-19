@@ -92,19 +92,24 @@ unzip -n models/speech.zip -d models
 ```
 
 Run `scripts/start-wake.sh --apps`, say **Hey** followed by the app name,
-then pause. The existing `--skydive` flag and login service use this same listener.
+then pause. You can also say **Hey computer, open** followed by the app name
+in one utterance. The existing `--skydive` flag and login service use this same listener.
 
 | Say | Result |
 | --- | --- |
 | Hey Finder | Open or focus Finder |
 | Hey Aside | Open Aside |
+| Hey T3 Code | Open T3 Code (Beta) |
+| Hey computer, open T3 Code | Open the same app |
+| Hey computer, open Finder | Open or focus Finder |
 | Hey Grok Bot | Open Grok Bot |
 | Hey Skydive | Open Skydive and choose Session → Start Voice |
 
 The listener scans /Applications, ~/Applications, /System/Applications,
 the CoreServices Applications folder and /Network/Applications at startup.
 Restart after adding or removing apps. Use the bundle filename without .app.
-Ambiguous phrases are skipped. Finder and Skydive have reserved routes.
+A trailing (Beta) is optional. If both builds are installed, the shorter name
+opens the stable build. Ambiguous phrases are skipped. Finder and Skydive have reserved routes.
 Recognition runs locally in English. Some brand names may need spelling
 one letter at a time. Speech can be misheard and anyone nearby can trigger a launch.
 The listener opens a matched bundle by path. It never runs dictated shell text.
