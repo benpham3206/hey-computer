@@ -60,14 +60,32 @@ def make_recognizer(vosk):
     return vosk.KaldiRecognizer(vosk.Model(str(MODEL)), 16000, json.dumps(grammar))
 
 
+def listener_lock():
+    import fcntl
+    path = MODEL.parent / 'skydive.lock'
+    handle = path.open('a')
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        handle.close()
+        raise SystemExit('Another Hey Skydive listener is running.')
+    return handle
+
+
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument('--background', action='store_true')
     parser.add_argument('--device')
     parser.add_argument('--cooldown', type=float, default=4)
     parser.add_argument('--quiet', action='store_true')
     args = parser.parse_args()
     if not MODEL.is_dir():
         parser.error('Install the Skydive speech model first (see README).')
+    with listener_lock():
+        listen(args)
+
+
+def listen(args):
     import sounddevice as sd
     import vosk
 
@@ -76,13 +94,24 @@ def main():
     wake = Wake(args.cooldown)
     with sd.RawInputStream(device=args.device, samplerate=16000, channels=1,
                            dtype='int16') as stream:
-        if not args.quiet:
+        if args.background:
+            import os
+            print(f'Listener PID {os.getpid()} opened the microphone.')
+        elif not args.quiet:
             print('Listening for Hey Skydive. Ctrl+C stops listening.')
+        blocks = 0
         while True:
             data, overflow = stream.read(1600)
             if overflow:
                 recognizer.Reset()
                 continue
+            if args.background and blocks >= 0:
+                blocks += 1
+                if any(bytes(data)):
+                    print('Microphone signal detected.')
+                    blocks = -1
+                elif blocks == 30:
+                    print('Silent input. Check Microphone access for Python and the input device.')
             if recognizer.AcceptWaveform(bytes(data)):
                 wake.accept(json.loads(recognizer.Result())['text'], time.monotonic())
 

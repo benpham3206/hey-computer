@@ -100,6 +100,22 @@ to change the four-second repeat guard. Allow microphone access, Accessibility
 and control of System Events for your terminal. Complete Skydive setup first.
 Omit `--skydive` for the original Grok mode.
 
+### Listen after closing Terminal
+
+Stop any foreground listener with Ctrl+C. From the repository root run
+`scripts/skydive_service.py start`. This installs a per-user LaunchAgent,
+starts it now and at login, and restarts it after exit. Keep the repository,
+virtual environment and model in place. Listening requires an awake Mac and
+a logged-in user.
+
+Use `scripts/skydive_service.py status` to check the PID and recent log.
+Look for a microphone signal after the current PID. A running process alone
+does not establish microphone access. macOS may require separate Microphone,
+Automation and Accessibility permissions for the background process. If input
+is silent or the action fails, check Privacy & Security and the input device.
+Use `scripts/skydive_service.py stop` to stop and disable login launch.
+Run `start` again to re-enable it. Logs are in `logs/skydive-service.log`.
+
 ## macOS: Grok Bot voice chat
 
 On macOS, **“hey computer”** opens [Grok Bot](https://cursor.com/download/bot) and starts a voice chat with the bot that is selected in the app. Grok Bot hears you, replies, and ends turns, so dictation, auto-submit, and the “Listening” acknowledgement are not used. A wake during a live chat keeps that chat. If the chat does not start, you hear the system *Basso* sound.
