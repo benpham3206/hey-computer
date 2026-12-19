@@ -117,6 +117,8 @@ def installed_apps(model):
     return apps
 
 
+MISSION_CONTROL_PHRASE = 'hey computer show all tabs'
+MISSION_CONTROL = Path('/System/Applications/Mission Control.app')
 WEBSITE_PREFIX = 'hey computer go to '
 WEBSITE_TAIL_BLOCKS = 9
 ACTIONS = ('open', 'close', 'minimize', 'hide')
@@ -182,27 +184,29 @@ class Wake:
             return
         text = without_hesitations(text)
         verb = 'open'
-        if text.startswith('hey computer '):
-            if text in self.apps:  # An installed app has the same name as this command.
-                return
+        mission_control = text == MISSION_CONTROL_PHRASE
+        if text.startswith('hey computer ') and text in self.apps:
+            return  # An installed app has the same name as this command.
+        if text.startswith('hey computer ') and not mission_control:
             verb, _, name = text.removeprefix('hey computer ').partition(' ')
             if verb not in ACTIONS or not name:
                 return
             text = 'hey ' + name
-        if now < self.ready or (text not in VOICE_PHRASES and text not in self.apps):
+        app = MISSION_CONTROL if mission_control else self.apps.get(text)
+        if now < self.ready or (text not in VOICE_PHRASES and app is None):
             return
         self.ready = now + self.cooldown
         try:
             if verb != 'open':
                 target = ('com.openai.sky.dive' if text in VOICE_PHRASES
-                          else str(self.apps[text].resolve()))
+                          else str(app.resolve()))
                 script = Path(__file__).with_name('window_action.js')
                 subprocess.run(['/usr/bin/osascript', '-l', 'JavaScript', str(script),
                                 verb, target], check=True, timeout=10)
             elif text in VOICE_PHRASES:
                 start_voice()
             else:
-                subprocess.run(['/usr/bin/open', str(self.apps[text])], check=True, timeout=10)
+                subprocess.run(['/usr/bin/open', str(app)], check=True, timeout=10)
         except (OSError, subprocess.SubprocessError) as error:
             print(f'Wake action failed: {error}', file=sys.stderr)
 
@@ -273,6 +277,10 @@ def make_recognizer(vosk, model, apps):
                'hey man', 'hey what is up', 'hey can you', 'hey google', 'hey alexa',
                'hey computer clothes shopping', 'hey computer do not close',
                "hey computer don't close", 'hey computer never close']
+    grammar.extend((MISSION_CONTROL_PHRASE, 'hey computer show tabs',
+                    'hey computer do not show all tabs', "hey computer don't show all tabs"))
+    for filler in ('um', 'uh', 'ah'):
+        grammar.append(f'hey computer {filler} show all tabs')
     for domain in ('example dot com', 'website dot com', 'google dot com',
                    'apple dot com', 'wikipedia dot org', 'github dot com'):
         grammar.append(WEBSITE_PREFIX + domain)

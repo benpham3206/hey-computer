@@ -106,6 +106,7 @@ happens, repeat the whole phrase. The existing `--skydive` flag and login servic
 | Hey computer, minimize T3 Code | Minimize its front unminimized window |
 | Hey computer, hide T3 Code | Hide all its windows |
 | Hey computer, go to example dot com | Open https://example.com in your default browser |
+| Hey computer, show all tabs | Show open windows and Spaces in Mission Control |
 | Hey Aside | Open Aside |
 | Hey T3 Code | Open T3 Code (Beta) |
 | Hey computer, open T3 Code | Open the same app |

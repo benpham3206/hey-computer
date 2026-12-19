@@ -47,6 +47,7 @@ class WakeTests(unittest.TestCase):
         model = vosk.Model(str(skydive.MODEL))
         expected = {
             'Hey Finder': skydive.FINDER,
+            'Hey computer, show all tabs': skydive.MISSION_CONTROL,
             'Hey um Finder': skydive.FINDER,
             'Hey computer, um, open T3 Code': skydive.Path('/Applications/T3 Code (Beta).app'),
             'Hey computer, open Finder': skydive.FINDER,
@@ -65,6 +66,7 @@ class WakeTests(unittest.TestCase):
             for phrase in ('Hey Skydive', *expected, *controls, 'Hey computer', 'Hey Skydive please',
                            'Hey computer clothes shopping', "Hey computer don't close Finder",
                            'Hey computer um close', 'Hey computer uh do not close Finder',
+                           'Hey computer do not show all tabs',
                            'Skydive', 'Hey there'):
                 subprocess.run(['say', '-v', 'Samantha', '-o', path, '--data-format=LEI16@16000',
                                 phrase], check=True, timeout=10)

@@ -199,3 +199,15 @@ class AppTests(unittest.TestCase):
         decoder.FinalResult.return_value = '{"text": "the computer go to apple dot com"}'
         phrase = s.recognize_website(vosk, None, [b'audio'], 'hey computer go to google dot com')
         self.assertEqual(phrase, '')
+
+    @patch.object(s.subprocess, 'run')
+    def test_show_all_tabs(self, run):
+        wake = s.Wake(4)
+        for phrase in ('show all tabs', 'hey show all tabs', 'hey computer show tabs',
+                       'hey computer do not show all tabs', 'hey computer show all tabs please'):
+            wake.accept(phrase, 0)
+        run.assert_not_called()
+        wake.accept('hey computer uh show all tabs', 0)
+        wake.accept('hey computer show all tabs', 1)
+        run.assert_called_once_with(
+            ['/usr/bin/open', '/System/Applications/Mission Control.app'], check=True, timeout=10)
