@@ -93,7 +93,9 @@ unzip -n models/speech.zip -d models
 
 Run `scripts/start-wake.sh --apps`, say **Hey** followed by the app name,
 then pause. You can also say **Hey computer, open** followed by the app name
-in one utterance. Short hesitations like “Hey, um, Finder” and “Hey computer,
+in one utterance. A brief banner confirms when the listener hears “Hey computer,”
+even if you stop there. The banner builds locally with the Xcode Command Line Tools.
+Short hesitations like “Hey, um, Finder” and “Hey computer,
 uh, open T3 Code” are supported. Long pauses can end the command. If that
 happens, repeat the whole phrase. The existing `--skydive` flag and login service use this same listener.
 

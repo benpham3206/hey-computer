@@ -141,3 +141,20 @@ class AppTests(unittest.TestCase):
         apps = s.app_names([s.FINDER, Path('/Applications/Computer Uh Close Finder.app')])
         s.Wake(4, apps).accept('hey computer uh close finder', 0)
         run.assert_not_called()
+
+    @patch.object(s.subprocess, 'Popen')
+    def test_confirmation_once_per_utterance(self, show):
+        confirmation = s.WakeConfirmation('/example/banner')
+        for phrase in ('hey', 'say hey computer', 'hey finder', ''):
+            confirmation.observe(phrase, final=True)
+        show.assert_not_called()
+        confirmation.observe('hey uh computer')
+        confirmation.observe('hey computer open finder')
+        confirmation.observe('hey computer open finder', final=True)
+        show.assert_called_once()
+        show.return_value.poll.return_value = None
+        confirmation.observe('hey computer', final=True)
+        show.assert_called_once()  # Keep one banner while it's visible.
+        show.return_value.poll.return_value = 0
+        confirmation.observe('hey computer', final=True)
+        self.assertEqual(show.call_count, 2)

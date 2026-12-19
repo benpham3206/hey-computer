@@ -160,6 +160,38 @@ class Wake:
             print(f'Wake action failed: {error}', file=sys.stderr)
 
 
+def build_confirmation():
+    source = Path(__file__).with_name('wake_confirmation.swift')
+    binary = MODEL.parent / 'wake-confirmation'
+    if not binary.exists() or binary.stat().st_mtime < source.stat().st_mtime:
+        try:
+            subprocess.run(['/usr/bin/swiftc', str(source), '-o', str(binary)],
+                           check=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as error:
+            print(f'Wake banner build failed: {error}', file=sys.stderr)
+            return None
+    return binary
+
+
+class WakeConfirmation:
+    def __init__(self, executable):
+        self.executable = executable
+        self.shown = False
+        self.banner = None
+
+    def observe(self, text, *, final=False):
+        words = without_hesitations(text).split()
+        if not self.shown and words[:2] == ['hey', 'computer']:
+            self.shown = True
+            if self.executable and (self.banner is None or self.banner.poll() is not None):
+                try:
+                    self.banner = subprocess.Popen([str(self.executable)])
+                except OSError as error:
+                    print(f'Wake confirmation failed: {error}', file=sys.stderr)
+        if final:
+            self.shown = False
+
+
 def make_recognizer(vosk, model, apps):
     # Vosk silently drops unknown words. Never turn a long name into a shorter command.
     # Common greetings and near misses must have somewhere to go besides an app.
@@ -168,6 +200,8 @@ def make_recognizer(vosk, model, apps):
                'hey man', 'hey what is up', 'hey can you', 'hey google', 'hey alexa',
                'hey computer clothes shopping', 'hey computer do not close',
                "hey computer don't close", 'hey computer never close']
+    for filler in FILLERS:
+        grammar.extend((f'{filler} hey computer', f'hey {filler} computer'))
     for phrase in (*VOICE_PHRASES, *sorted(apps)):
         if all(model.vosk_model_find_word(w) >= 0 for w in phrase.split()):
             grammar.append(phrase)
@@ -215,6 +249,7 @@ def listen(args):
     apps = installed_apps(model)
     recognizer = make_recognizer(vosk, model, apps)
     wake = Wake(args.cooldown, apps)
+    confirmation = WakeConfirmation(build_confirmation())
     with sd.RawInputStream(device=args.device, samplerate=16000, channels=1,
                            dtype='int16') as stream:
         if args.background:
@@ -227,6 +262,7 @@ def listen(args):
             data, overflow = stream.read(1600)
             if overflow:
                 recognizer.Reset()
+                confirmation.observe('', final=True)
                 continue
             if args.background and blocks >= 0:
                 blocks += 1
@@ -236,7 +272,11 @@ def listen(args):
                 elif blocks == 30:
                     print('Silent input. Check Microphone access for Python and the input device.')
             if recognizer.AcceptWaveform(bytes(data)):
-                wake.accept(json.loads(recognizer.Result())['text'], time.monotonic())
+                phrase = json.loads(recognizer.Result())['text']
+                confirmation.observe(phrase, final=True)
+                wake.accept(phrase, time.monotonic())
+            elif not confirmation.shown:
+                confirmation.observe(json.loads(recognizer.PartialResult())['partial'])
 
 
 if __name__ == '__main__':
