@@ -80,6 +80,86 @@ The first start downloads the `hey_computer.onnx` wake model if it is missing an
 
 Manual `Esc`, `Ctrl+Space`, and `Enter` controls remain available.
 
+## macOS app launcher and Skydive voice
+
+Run from the project root with the existing virtual environment. One-time setup:
+
+```sh
+uv pip install -p .venv vosk==0.3.44 sounddevice
+mkdir -p models
+curl -fL https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip -o models/speech.zip
+unzip -n models/speech.zip -d models
+```
+
+Run `scripts/start-wake.sh --apps`, say **Hey** followed by the app name,
+then pause. You can also say **Hey computer, open** followed by the app name
+in one utterance. The “Hey Computer” box shows your request as it is recognized and stays visible
+briefly after you finish speaking. The banner builds locally with the Xcode Command Line Tools.
+Short hesitations like “Hey, um, Finder” and “Hey computer,
+uh, open T3 Code” are supported. Long pauses can end the command. If that
+happens, repeat the whole phrase. The existing `--skydive` flag and login service use this same listener.
+
+| Say | Result |
+| --- | --- |
+| Hey Finder | Open or focus Finder |
+| Hey computer, close T3 Code | Ask T3 Code to quit |
+| Hey computer, minimize T3 Code | Minimize its front unminimized window |
+| Hey computer, hide T3 Code | Hide all its windows |
+| Hey computer, go to YouTube | Open YouTube in your default browser |
+| Hey computer, open Chrome then go to YouTube | Open YouTube in Google Chrome |
+| Hey computer, go to example dot com | Open https://example.com in your default browser |
+| Hey computer, show all tabs | Show open windows and Spaces in Mission Control |
+| Hey Aside | Open Aside |
+| Hey T3 Code | Open T3 Code (Beta) |
+| Hey computer, open T3 Code | Open the same app |
+| Hey computer, open Finder | Open or focus Finder |
+| Hey Grok Bot | Open Grok Bot |
+| Hey Skydive | Open Skydive and choose Session → Start Voice |
+
+The listener scans /Applications, ~/Applications, /System/Applications,
+the CoreServices Applications folder and /Network/Applications at startup.
+Restart after adding or removing apps. Use the bundle filename without .app.
+A trailing (Beta) is optional. If both builds are installed, the shorter name
+opens the stable build. Ambiguous phrases are skipped. Finder and Skydive have reserved routes.
+Recognition runs locally in English. Some brand names may need spelling
+one letter at a time. Speech can be misheard and anyone nearby can trigger a launch.
+The listener opens a matched bundle by path. It never runs dictated shell text.
+
+Say each dot in a website address. You can spell an unfamiliar name letter by
+letter and say “dash” for a hyphen. The command opens HTTPS domains and
+subdomains. Say “open [browser] then go to [domain]” in one utterance to send
+the site to an installed browser such as Chrome, Safari, Firefox, Edge, Brave, or Arc. “Chrome” and “Google Chrome” both
+work. “YouTube” can be spoken with or without “dot com.”
+
+Close, minimize and hide require the full **Hey computer** prefix. They only
+target a single running instance. Close requests a normal quit and leaves any
+save prompts to you. Close Finder closes Finder windows and keeps Finder running.
+Minimize and hide need Accessibility and System Events control for the listener.
+Finder may ask for Automation permission. Commands can be misheard. Any nearby
+voice can request a quit, so keep work saved.
+
+Allow microphone access. For Skydive, complete setup and allow Accessibility
+and control of System Events. Skydive handles the conversation. Ctrl+C stops
+the foreground listener. Use `--device` for a specific input or `--cooldown`
+to change the four-second repeat guard. Run `scripts/start-wake.sh` without
+either mode flag for the original Hey Computer flow.
+
+### Listen after closing Terminal
+
+Stop any foreground listener with Ctrl+C. From the repository root run
+`scripts/skydive_service.py start`. This installs a per-user LaunchAgent,
+starts it now and at login, and restarts it after exit. Keep the repository,
+virtual environment and model in place. Listening requires an awake Mac and
+a logged-in user.
+
+Use `scripts/skydive_service.py status` to check the PID and recent log.
+Look for a microphone signal after the current PID. A running process alone
+does not establish microphone access. macOS may require separate Microphone,
+Automation and Accessibility permissions for the background process. If input
+is silent or the action fails, check Privacy & Security and the input device.
+Use `scripts/skydive_service.py stop` to stop and disable login launch.
+Run `start` again to re-enable it. Logs are in `logs/skydive-service.log`.
+
 ## macOS: Grok Bot voice chat
 
 On macOS, **“hey computer”** opens [Grok Bot](https://cursor.com/download/bot) and starts a voice chat with the bot that is selected in the app. Grok Bot hears you, replies, and ends turns, so dictation, auto-submit, and the “Listening” acknowledgement are not used. A wake during a live chat keeps that chat. If the chat does not start, you hear the system *Basso* sound.
